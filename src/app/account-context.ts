@@ -4,6 +4,7 @@ export type AccountIdentity = {
   id: string
   email: string
   emailVerified: boolean
+  providers?: ('email' | 'google')[]
 }
 
 export type AccountState =

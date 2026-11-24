@@ -149,7 +149,7 @@ test('weight CRUD synchronizes only the latest measurement without silently reca
     await repository.saveProfile(profile)
     const startPlan = (await repository.getSettings())?.plan
     await repository.saveWeight({ day: older, weightKg: 90, note: 'Baseline' })
-    assert.equal((await repository.getSettings())?.profile.weightKg, 86)
+    assert.equal((await repository.getSettings())?.profile?.weightKg, 86)
     await assert.rejects(
       repository.saveWeight({ day: today, weightKg: 87 }),
       /already exists/,
@@ -158,7 +158,7 @@ test('weight CRUD synchronizes only the latest measurement without silently reca
       { day: today, weightKg: 85.5, note: 'Latest' },
       today,
     )
-    assert.equal((await repository.getSettings())?.profile.weightKg, 85.5)
+    assert.equal((await repository.getSettings())?.profile?.weightKg, 85.5)
     await repository.saveWeight(
       { day: yesterday, weightKg: 89, note: 'Moved' },
       older,
@@ -170,14 +170,15 @@ test('weight CRUD synchronizes only the latest measurement without silently reca
     assert.deepEqual((await repository.getSettings())?.plan, startPlan)
     await repository.deleteWeight(today)
     const settings = await repository.getSettings()
-    assert.equal(settings?.profile.weightKg, 89)
+    assert.equal(settings?.profile?.weightKg, 89)
     assert.deepEqual(settings.plan, startPlan)
     assert.equal((await repository.listWeights())[0]?.note, 'Moved')
+    assert.ok(settings.profile)
     await repository.saveProfile(settings.profile)
     assert.notDeepEqual((await repository.getSettings())?.plan, startPlan)
     await repository.deleteWeight(yesterday)
     assert.deepEqual(await repository.listWeights(), [])
-    assert.equal((await repository.getSettings())?.profile.weightKg, 89)
+    assert.equal((await repository.getSettings())?.profile?.weightKg, 89)
   } finally {
     await repository.deleteDatabase()
   }

@@ -34,7 +34,7 @@ export interface Meal {
 export type TargetPlan =
   | {
       kind: 'tracking-only'
-      reason: 'age' | 'preference' | 'low-weight' | 'energy'
+      reason: 'age' | 'preference' | 'low-weight' | 'energy' | 'none'
     }
   | {
       kind: 'calculated'
@@ -43,10 +43,20 @@ export type TargetPlan =
       tdee: number
       rateLimited: boolean
     }
+  | { kind: 'custom'; nutrients: Nutrients }
+
+export type GoalMode = 'automatic' | 'custom' | 'none'
+
+export interface GoalConfiguration {
+  mode: GoalMode
+  custom?: Nutrients
+  history: { from: string; nutrients: Nutrients | null }[]
+}
 
 export interface ProfileSettings {
-  profile: UserProfile
+  profile: UserProfile | null
   plan: TargetPlan
+  goals?: GoalConfiguration
 }
 
 export interface Food {

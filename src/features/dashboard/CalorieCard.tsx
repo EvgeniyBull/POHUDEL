@@ -3,6 +3,8 @@ import { Flame } from 'lucide-react'
 import type { CSSProperties } from 'react'
 import { Pie, PieChart, ResponsiveContainer } from 'recharts'
 import { Card } from '../../components/ui/Card'
+import { Link } from 'react-router'
+import { paths } from '../../app/routes'
 import {
   calorieBalance,
   progressPercent,
@@ -84,7 +86,12 @@ export function CalorieCard({
           <dt>{t('dashboard.target')}</dt>
           <dd>
             {target === null ? (
-              <span>{t('onboarding.tracking')}</span>
+              <>
+                <span>{t('targetModes.unset')}</span>
+                <Link className="text-link target-shortcut" to={paths.targets}>
+                  {t('targetModes.configure')}
+                </Link>
+              </>
             ) : (
               <>
                 {formatNumber(target)} <span>{t('common.kcal')}</span>

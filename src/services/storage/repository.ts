@@ -15,6 +15,7 @@ import type {
   ShoppingItem,
 } from '../../types/planner.ts'
 import type { PlannerRepository } from './planner-repository.ts'
+import type { GoalSelection } from '../nutrition/goal-targets.ts'
 
 export interface NutritionRepository {
   readonly planner: PlannerRepository
@@ -33,7 +34,16 @@ export interface NutritionRepository {
     shopping: ShoppingItem[]
   }>
   getSettings(): Promise<ProfileSettings | undefined>
-  saveProfile(profile: UserProfile, expected?: UserProfile): Promise<void>
+  restoreSettings(settings: ProfileSettings): Promise<boolean>
+  saveProfile(
+    profile: UserProfile,
+    expected?: ProfileSettings | null,
+    selection?: GoalSelection,
+  ): Promise<void>
+  saveGoalSelection(
+    selection: GoalSelection,
+    expected?: ProfileSettings,
+  ): Promise<void>
   getLanguage(): Promise<Language | undefined>
   setLanguage(language: Language): Promise<void>
   listFoods(): Promise<Food[]>

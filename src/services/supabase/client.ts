@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import type { Database } from './database.types.ts'
 
 export function publicSupabaseConfig(url?: string, key?: string) {
   try {
@@ -30,12 +31,12 @@ const config = publicSupabaseConfig(
 
 export const supabaseProject = config?.url
 
-export let supabase: SupabaseClient | null = null
+export let supabase: SupabaseClient<Database> | null = null
 
 export async function initializeAuth() {
   if (!config) return
   const { createClient } = await import('@supabase/supabase-js')
-  supabase = createClient(config.url, config.key, {
+  supabase = createClient<Database>(config.url, config.key, {
     auth: { flowType: 'pkce', detectSessionInUrl: false },
   })
 }

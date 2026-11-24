@@ -16,7 +16,13 @@ import { assertDiaryDay, localDateKey } from '../../utils/local-date.ts'
 import { DomainError } from '../../utils/DomainError.ts'
 import { calculateNutritionPlan } from '../nutrition/calculator.ts'
 import { assertDiaryEntry, isMealSlot } from '../nutrition/food.ts'
-import { assertWeight } from '../nutrition/profile.ts'
+import { assertProfile, assertWeight } from '../nutrition/profile.ts'
+import {
+  goalMode,
+  recordGoal,
+  selectedPlan,
+} from '../nutrition/goal-targets.ts'
+import type { GoalSelection } from '../nutrition/goal-targets.ts'
 import { starterRecipes } from '../planner/starter-recipes.ts'
 import { IndexedDbPlannerRepository } from './indexeddb-planner.ts'
 import type { PlannerRepository } from './planner-repository.ts'
@@ -117,7 +123,21 @@ export class IndexedDbNutritionRepository implements NutritionRepository {
 
   async getSettings() {
     const row = await this.settings.get('local')
-    return row && { profile: row.profile, plan: row.plan }
+    return (
+      row && {
+        profile: row.profile,
+        plan: row.plan,
+        ...(row.goals ? { goals: row.goals } : {}),
+      }
+    )
+  }
+
+  async restoreSettings(settings: ProfileSettings) {
+    return this.db.transaction('rw', this.settings, async () => {
+      if (await this.settings.get('local')) return false
+      await this.settings.add({ ...settings, id: 'local' })
+      return true
+    })
   }
 
   async exportData() {
@@ -148,24 +168,62 @@ export class IndexedDbNutritionRepository implements NutritionRepository {
     await this.preferences.put({ id: 'local', language })
   }
 
-  async saveProfile(profile: UserProfile, expected?: UserProfile) {
-    const plan = calculateNutritionPlan(profile)
-    await this.db.transaction('rw', [this.settings, this.weights], async () => {
-      const previous = await this.settings.get('local')
-      if (
-        expected &&
-        (Object.keys(expected) as (keyof UserProfile)[]).some(
-          (key) => expected[key] !== previous?.profile[key],
+  async saveGoalSelection(
+    selection: GoalSelection,
+    expected?: ProfileSettings,
+  ) {
+    await this.db.transaction('rw', this.settings, async () => {
+      const previous = await this.getSettings()
+      if (JSON.stringify(previous) !== JSON.stringify(expected))
+        throw new DomainError(
+          'errors.profileChanged',
+          'The profile changed in another view.',
         )
+      const profile = previous?.profile ?? null
+      const plan = selectedPlan(profile, selection)
+      await this.settings.put({
+        id: 'local',
+        profile,
+        plan,
+        goals: recordGoal(previous, selection, plan, localDateKey()),
+      })
+    })
+  }
+
+  async saveProfile(
+    profile: UserProfile,
+    expected?: ProfileSettings | null,
+    selection?: GoalSelection,
+  ) {
+    assertProfile(profile)
+    await this.db.transaction('rw', [this.settings, this.weights], async () => {
+      const previous = await this.getSettings()
+      if (
+        expected !== undefined &&
+        JSON.stringify(previous ?? null) !== JSON.stringify(expected)
       ) {
         throw new DomainError(
           'errors.profileChanged',
           'The profile changed in another view.',
         )
       }
-      await this.settings.put({ id: 'local', profile, plan })
-      if (previous?.profile.weightKg !== profile.weightKg) {
-        const day = localDateKey()
+      const day = localDateKey()
+      const goal =
+        selection ??
+        (previous?.goals && {
+          mode: goalMode(previous),
+          custom: previous.goals.custom,
+        })
+      const plan = goal
+        ? selectedPlan(profile, goal)
+        : calculateNutritionPlan(profile)
+      await this.settings.put({
+        id: 'local',
+        profile,
+        plan,
+        ...(goal ? { goals: recordGoal(previous, goal, plan, day) } : {}),
+      })
+      if (previous?.profile?.weightKg !== profile.weightKg) {
         const current = await this.weights.get(day)
         await this.weights.put({ ...current, day, weightKg: profile.weightKg })
         await this.syncWeight()
@@ -349,7 +407,7 @@ export class IndexedDbNutritionRepository implements NutritionRepository {
   private async syncWeight() {
     const latest = await this.weights.orderBy('day').last()
     const row = await this.settings.get('local')
-    if (row && latest && latest.weightKg !== row.profile.weightKg) {
+    if (row?.profile && latest && latest.weightKg !== row.profile.weightKg) {
       await this.settings.update('local', {
         profile: { ...row.profile, weightKg: latest.weightKg },
       })

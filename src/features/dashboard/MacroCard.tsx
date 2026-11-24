@@ -45,9 +45,9 @@ export function MacroCard({
                 {t('common.g')}
               </span>
             </div>
-            {target && (
+            {target && target[key] > 0 && (
               <progress
-                aria-label={label}
+                aria-label={t(label)}
                 max={100}
                 value={progressPercent(consumed[key], target[key])}
               />

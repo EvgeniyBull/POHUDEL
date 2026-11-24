@@ -33,6 +33,13 @@ function readIdentity(): AccountIdentity | null {
         id: parsed.id,
         email: parsed.email,
         emailVerified: parsed.emailVerified,
+        providers:
+          'providers' in parsed && Array.isArray(parsed.providers)
+            ? parsed.providers.filter(
+                (value): value is 'email' | 'google' =>
+                  value === 'email' || value === 'google',
+              )
+            : undefined,
       }
   } catch {
     return null
@@ -87,11 +94,19 @@ export function AccountGate() {
           if (!offline) {
             const { data, error } = await auth.getUser(session.access_token)
             issue = error
-            if (data.user)
+            if (data.user && !data.user.is_anonymous)
               verified = {
                 id: data.user.id,
                 email: data.user.email ?? '',
                 emailVerified: Boolean(data.user.email_confirmed_at),
+                providers: [
+                  ...new Set(
+                    data.user.identities?.map(({ provider }) => provider),
+                  ),
+                ].filter(
+                  (provider): provider is 'email' | 'google' =>
+                    provider === 'email' || provider === 'google',
+                ),
               }
           }
         } catch (error) {

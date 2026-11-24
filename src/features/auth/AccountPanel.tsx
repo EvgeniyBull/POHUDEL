@@ -67,6 +67,21 @@ export function AccountPanel() {
         {'id' in account ? (
           <>
             <p className="account-email">{account.email}</p>
+            {!!account.providers?.length && (
+              <p className="field-hint">
+                {t('auth.providerList', {
+                  providers: new Intl.ListFormat(language).format(
+                    account.providers.map((provider) =>
+                      t(
+                        provider === 'google'
+                          ? 'auth.providerGoogle'
+                          : 'auth.providerEmail',
+                      ),
+                    ),
+                  ),
+                })}
+              </p>
+            )}
             <p className="field-hint">
               {t(
                 account.kind === 'cached'
@@ -78,9 +93,11 @@ export function AccountPanel() {
             </p>
             <p className="field-hint">{t('auth.localAccount')}</p>
             <div className="form-actions">
-              <Link to={paths.forgot} className="action action-secondary">
-                {t('auth.forgot')}
-              </Link>
+              {account.providers?.includes('email') && (
+                <Link to={paths.forgot} className="action action-secondary">
+                  {t('auth.forgot')}
+                </Link>
+              )}
               <button
                 type="button"
                 className="action action-secondary"
@@ -99,7 +116,10 @@ export function AccountPanel() {
                 {t('auth.logout')}
               </button>
             </div>
-            <p className="field-hint">{t('auth.deletionUnavailable')}</p>
+            <div>
+              <h3>{t('auth.deleteAccount')}</h3>
+              <p className="field-hint">{t('auth.deletionUnavailable')}</p>
+            </div>
           </>
         ) : (
           <>

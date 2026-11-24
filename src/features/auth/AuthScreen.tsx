@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { useAccount } from '../../app/account-context'
@@ -13,7 +13,8 @@ import {
   safeNextPath,
   validEmail,
 } from '../../services/supabase/auth-validation'
-import { supabase } from '../../services/supabase/client'
+import { supabase, supabaseProject } from '../../services/supabase/client'
+import { startGoogle } from '../../services/supabase/google-auth'
 import {
   clearRecoveryGrant,
   EmailCallback,
@@ -37,6 +38,7 @@ function AuthForm({
   const next = safeNextPath(new URLSearchParams(search).get('next'))
   const working = useRef(false)
   const [pending, setPending] = useState(false)
+  const [googlePending, setGooglePending] = useState(false)
   const [email, setEmail] = useState('')
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
@@ -45,6 +47,49 @@ function AuthForm({
   const password = mode !== 'forgot'
   const newPassword = mode === 'register' || reset
   const eligible = account.kind === 'verified' && recoveryAllowed(account.id)
+
+  useEffect(() => {
+    if (!googlePending) return
+    const resume = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        working.current = false
+        setGooglePending(false)
+      }
+    }
+    window.addEventListener('pageshow', resume)
+    return () => window.removeEventListener('pageshow', resume)
+  }, [googlePending])
+
+  async function google() {
+    if (!supabase || !supabaseProject || working.current) return
+    working.current = true
+    setGooglePending(true)
+    setError('')
+    setStatus('')
+    try {
+      if (!navigator.onLine) {
+        setError('auth.network')
+      } else {
+        const url = await startGoogle(
+          supabase.auth,
+          supabaseProject,
+          emailRedirect(),
+          next,
+          window.sessionStorage,
+        )
+        window.location.assign(url)
+        return
+      }
+    } catch (issue) {
+      setError(
+        authIssue(issue) === 'auth.network'
+          ? 'auth.network'
+          : 'auth.googleFailed',
+      )
+    }
+    working.current = false
+    setGooglePending(false)
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>, resend: boolean) {
     event.preventDefault()
@@ -163,7 +208,10 @@ function AuthForm({
         void submit(event, intent?.getAttribute('value') === 'resend')
       }}
     >
-      <fieldset disabled={pending} className="form-body data-form">
+      <fieldset
+        disabled={pending || googlePending}
+        className="form-body data-form"
+      >
         {!reset && (
           <label className="form-field">
             <span>{t('auth.email')}</span>
@@ -209,6 +257,16 @@ function AuthForm({
             </button>
           )}
         </div>
+        {(login || mode === 'register') && (
+          <button
+            type="button"
+            className="action google-auth"
+            onClick={() => void google()}
+          >
+            <img src="/icons/google-g.png" alt="" width="18" height="18" />
+            {t(googlePending ? 'auth.googlePending' : 'auth.google')}
+          </button>
+        )}
       </fieldset>
       <div className="form-actions">
         {login ? (
@@ -261,10 +319,10 @@ export function Component() {
         description={t('profile.account')}
       />
       <Card className="form-card">
-        {!supabase ? (
-          <p>{t('auth.unavailable')}</p>
-        ) : mode === 'callback' ? (
+        {mode === 'callback' ? (
           <EmailCallback />
+        ) : !supabase ? (
+          <p>{t('auth.unavailable')}</p>
         ) : (
           <AuthForm key={mode} mode={mode} />
         )}

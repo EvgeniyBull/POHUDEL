@@ -7,6 +7,11 @@ import {
   readEmailLink,
 } from '../../services/supabase/auth-validation'
 import { supabase } from '../../services/supabase/client'
+import {
+  readOAuthReturn,
+  redeemAuthCode,
+  takeGoogleReturn,
+} from '../../services/supabase/google-auth'
 
 let recoveryGrant: { id: string; until: number } | undefined
 
@@ -18,22 +23,42 @@ export function clearRecoveryGrant() {
   recoveryGrant = undefined
 }
 
+type CallbackResult =
+  | { kind: 'google'; next: string }
+  | {
+      kind:
+        | 'verified'
+        | 'recovery'
+        | 'link'
+        | 'network'
+        | 'cancelled'
+        | 'googleFailed'
+        | 'unavailable'
+    }
+
 export function EmailCallback() {
   const { t } = useLocale()
   const navigate = useNavigate()
-  const request = useRef<Promise<
-    'verified' | 'recovery' | 'link' | 'network'
-  > | null>(null)
+  const request = useRef<Promise<CallbackResult> | null>(null)
   const [state, setState] = useState<
-    'pending' | 'verified' | 'link' | 'network'
+    | 'pending'
+    | 'verified'
+    | 'link'
+    | 'network'
+    | 'cancelled'
+    | 'googleFailed'
+    | 'unavailable'
   >('pending')
   useEffect(() => {
     let active = true
     request.current ??= issue()
     void request.current.then((result) => {
       if (!active) return
-      if (result === 'recovery') void navigate(paths.reset, { replace: true })
-      else setState(result)
+      if (result.kind === 'recovery')
+        void navigate(paths.reset, { replace: true })
+      else if (result.kind === 'google')
+        void navigate(result.next, { replace: true })
+      else setState(result.kind)
     })
     return () => {
       active = false
@@ -47,7 +72,13 @@ export function EmailCallback() {
         </p>
       ) : (
         <p role="alert" className="form-error">
-          {t(state === 'link' ? 'auth.linkInvalid' : 'auth.network')}
+          {t(
+            state === 'link'
+              ? 'auth.linkInvalid'
+              : state === 'cancelled'
+                ? 'auth.googleCancelled'
+                : `auth.${state}`,
+          )}
         </p>
       )}
       {state === 'verified' ? (
@@ -70,24 +101,48 @@ export function EmailCallback() {
   )
 }
 
-async function issue() {
+async function issue(): Promise<CallbackResult> {
   const details = readEmailLink(window.location.search)
+  const oauth = readOAuthReturn(window.location.search, window.location.hash)
   // Remove credentials before any later navigation or UI handling.
   window.history.replaceState(window.history.state, '', paths.callback)
-  if (!details || !supabase) return 'link'
+  if (!supabase) return { kind: 'unavailable' }
+  if (oauth.kind === 'code') {
+    let next: string | null = null
+    try {
+      next = takeGoogleReturn(window.sessionStorage)
+    } catch {
+      // The SDK still verifies the code if the optional return path is unavailable.
+    }
+    const result = await redeemAuthCode(supabase.auth, oauth)
+    if (result.kind === 'recovery') {
+      recoveryGrant = { id: result.userId, until: Date.now() + 15 * 60_000 }
+      return { kind: 'recovery' }
+    }
+    if (result.kind === 'signedIn')
+      return next ? { kind: 'google', next } : { kind: 'verified' }
+    return {
+      kind:
+        result.kind === 'network' ? 'network' : next ? 'googleFailed' : 'link',
+    }
+  }
+  if (oauth.kind === 'cancelled') return { kind: 'cancelled' }
+  if (oauth.kind === 'failed') return { kind: 'googleFailed' }
+  if (!details) return { kind: 'link' }
   try {
     const { data, error } = await supabase.auth.verifyOtp({
       token_hash: details.tokenHash,
       type: details.kind,
     })
-    if (error) return isTransientAuthIssue(error) ? 'network' : 'link'
-    if (!data.session || !data.user) return 'link'
+    if (error) return { kind: isTransientAuthIssue(error) ? 'network' : 'link' }
+    if (!data.session || !data.user || data.user.is_anonymous)
+      return { kind: 'link' }
     if (details.kind === 'recovery') {
       recoveryGrant = { id: data.user.id, until: Date.now() + 15 * 60_000 }
-      return 'recovery'
+      return { kind: 'recovery' }
     }
-    return 'verified'
+    return { kind: 'verified' }
   } catch (error) {
-    return isTransientAuthIssue(error) ? 'network' : 'link'
+    return { kind: isTransientAuthIssue(error) ? 'network' : 'link' }
   }
 }

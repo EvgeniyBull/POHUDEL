@@ -5,4 +5,6 @@ coverage/
 .env
 .env.*
 !.env.example
+/keys.env
+/supabase/.temp/
 .DS_Store

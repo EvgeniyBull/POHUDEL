@@ -21,7 +21,8 @@ import { useStoredData } from '../../hooks/useStoredData'
 import { useLocale } from '../../i18n/useLocale'
 import { summarizeNutritionRange } from '../../services/nutrition/analytics'
 import { useNutritionRepository } from '../../app/nutrition-context'
-import type { Nutrients } from '../../types/nutrition'
+import { targetsForDay } from '../../services/nutrition/goal-targets'
+import type { Nutrients, ProfileSettings } from '../../types/nutrition'
 import { dayNumber, shiftDay } from '../../utils/local-date'
 import { TrendChart } from './TrendChart'
 
@@ -51,7 +52,7 @@ function MacroComparison({
         {target && (
           <span>
             <i className="reference" />
-            {t('progress.currentTarget')}
+            {t('targetModes.average')}
           </span>
         )}
       </div>
@@ -101,7 +102,7 @@ function MacroComparison({
             {target && (
               <Bar
                 dataKey="target"
-                name={t('progress.currentTarget')}
+                name={t('targetModes.average')}
                 fill="var(--color-muted)"
                 radius={[5, 5, 0, 0]}
                 maxBarSize={38}
@@ -117,10 +118,10 @@ function MacroComparison({
 
 export function NutritionProgress({
   today,
-  target,
+  settings,
 }: {
   today: string
-  target: Nutrients | null
+  settings: ProfileSettings
 }) {
   const { t, number } = useLocale()
   const nutritionRepository = useNutritionRepository()
@@ -141,8 +142,23 @@ export function NutritionProgress({
   const points = view.daily.map(({ day, consumed }) => ({
     date: dayNumber(day),
     value: consumed?.calories ?? null,
-    target: target?.calories ?? null,
+    target: targetsForDay(settings, day, today)?.calories ?? null,
   }))
+  const hasTarget = points.some((point) => point.target !== null)
+  const loggedTargets = view.daily
+    .filter(({ consumed }) => consumed !== null)
+    .map(({ day }) => targetsForDay(settings, day, today))
+  const macroTarget =
+    loggedTargets.length && loggedTargets.every((value) => value !== null)
+      ? loggedTargets.reduce<Nutrients>(
+          (average, target) => {
+            for (const key of nutrientKeys)
+              average[key] += (target?.[key] ?? 0) / loggedTargets.length
+            return average
+          },
+          { calories: 0, proteinGrams: 0, fatGrams: 0, carbohydrateGrams: 0 },
+        )
+      : null
 
   return (
     <section
@@ -183,11 +199,10 @@ export function NutritionProgress({
                 <i />
                 {t('dashboard.consumed')}
               </span>
-              {target && (
+              {hasTarget && (
                 <span>
                   <i className="reference" />
-                  {t('progress.currentTarget')} · {number(target.calories)}{' '}
-                  {t('common.kcal')}
+                  {t('targetModes.historical')}
                 </span>
               )}
             </div>
@@ -196,7 +211,7 @@ export function NutritionProgress({
               points={points}
               unit={t('common.kcal')}
               valueLabel={t('dashboard.consumed')}
-              targetLabel={target ? t('progress.currentTarget') : undefined}
+              targetLabel={hasTarget ? t('targetModes.historical') : undefined}
               domain={[dayNumber(start), dayNumber(today)]}
             />
           </>
@@ -204,7 +219,7 @@ export function NutritionProgress({
           <p className="chart-empty">{t('progress.noLogs')}</p>
         )}
         <p className="field-hint">
-          {t(target ? 'progress.chartScope' : 'progress.chartNoTarget')}
+          {t(hasTarget ? 'targetModes.chartScope' : 'progress.chartNoTarget')}
         </p>
       </Card>
       <div className="analytics-grid">
@@ -216,7 +231,7 @@ export function NutritionProgress({
             <h3>{t('progress.macroHistory')}</h3>
           </header>
           {view.average ? (
-            <MacroComparison average={view.average} target={target} />
+            <MacroComparison average={view.average} target={macroTarget} />
           ) : (
             <p className="chart-empty">{t('progress.noLogs')}</p>
           )}

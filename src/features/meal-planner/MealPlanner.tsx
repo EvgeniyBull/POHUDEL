@@ -10,6 +10,7 @@ import { useLocalDay } from '../../hooks/useLocalDay'
 import { useStoredData } from '../../hooks/useStoredData'
 import { useLocale } from '../../i18n/useLocale'
 import { assertPlanDay, weekStart } from '../../services/planner/planning'
+import { planNutrients } from '../../services/nutrition/goal-targets'
 import { localDateKey, shiftDay } from '../../utils/local-date'
 import { PlanView } from './PlanView'
 import { Recipes } from './Recipes'
@@ -115,7 +116,7 @@ export function Component() {
                 meals={meals.result.value}
                 recipes={recipes.result.value}
                 preferences={preferences.result.value}
-                target={plan.kind === 'calculated' ? plan.nutrients : null}
+                target={planNutrients(plan)}
                 onDay={(date, view) => change('plan', date, view)}
                 onMode={(view) => change('plan', day, view)}
                 onRecipe={(id) => change('recipes', day, mode, id)}

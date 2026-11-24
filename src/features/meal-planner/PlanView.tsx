@@ -254,6 +254,11 @@ export function PlanView({
         <p className="field-hint">
           {t(target ? 'planning.generationHint' : 'planning.targetRequired')}
         </p>
+        {!target && (
+          <Link className="text-link" to={paths.targets}>
+            {t('targetModes.configure')}
+          </Link>
+        )}
         {feedback && (
           <p role="status">{t(feedback.key, feedback.values ?? {})}</p>
         )}
@@ -364,3 +369,5 @@ export function PlanView({
     </section>
   )
 }
+import { Link } from 'react-router'
+import { paths } from '../../app/routes'

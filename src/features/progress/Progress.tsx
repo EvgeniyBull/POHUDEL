@@ -8,7 +8,8 @@ import { WeightProgress } from './WeightProgress'
 
 export function Component() {
   const { t } = useLocale()
-  const { plan, profile } = useProfileSettings()
+  const settings = useProfileSettings()
+  const { plan, profile } = settings
   const today = localDateKey(useLocalDay())
   return (
     <>
@@ -19,12 +20,9 @@ export function Component() {
       <div className="progress-layout">
         <WeightProgress
           today={today}
-          goal={plan.kind === 'calculated' ? profile.goal : undefined}
+          goal={plan.kind === 'calculated' ? profile?.goal : undefined}
         />
-        <NutritionProgress
-          today={today}
-          target={plan.kind === 'calculated' ? plan.nutrients : null}
-        />
+        <NutritionProgress today={today} settings={settings} />
       </div>
     </>
   )

@@ -14,6 +14,7 @@ export const paths = {
   planner: '/meal-planner',
   progress: '/progress',
   profile: '/profile',
+  targets: '/profile#nutrition-targets',
   login: '/auth/login',
   register: '/auth/register',
   forgot: '/auth/forgot-password',

@@ -16,6 +16,7 @@ import {
   summarizeDiary,
 } from '../../services/nutrition/food'
 import { calorieBalance } from '../../services/nutrition/totals'
+import { targetsForDay } from '../../services/nutrition/goal-targets'
 import { useNutritionRepository } from '../../app/nutrition-context'
 import type { MealSlot } from '../../types/nutrition'
 import {
@@ -31,25 +32,26 @@ import { FoodEntryForm } from './FoodEntryForm'
 
 type Feedback = { key: string; added?: number; skipped?: number }
 
+function useDiaryEntries(day: string) {
+  const repository = useNutritionRepository()
+  const load = useCallback(() => repository.listDiary(day), [repository, day])
+  return useStoredData(load)
+}
+
 export function Component() {
   const { t, number, day: formatDay } = useLocale()
-  const nutritionRepository = useNutritionRepository()
-  const { plan } = useProfileSettings()
-  const target = plan.kind === 'calculated' ? plan.nutrients : null
+  const settings = useProfileSettings()
   const [params, setParams] = useSearchParams()
   const [status, setStatus] = useState<Feedback>()
   const [dateError, setDateError] = useState(false)
   const today = localDateKey(useLocalDay())
   const day = resolvedDiaryDay(params.get('day'), today)
+  const target = targetsForDay(settings, day, today)
   const editId = params.get('edit')
   const action = params.get('action')
   const selectedSlot = params.get('meal') ?? ''
   const initialSlot = isMealSlot(selectedSlot) ? selectedSlot : 'breakfast'
-  const loadEntries = useCallback(
-    () => nutritionRepository.listDiary(day),
-    [day, nutritionRepository],
-  )
-  const { result, retry } = useStoredData(loadEntries)
+  const { result, retry } = useDiaryEntries(day)
   const entries = result.kind === 'ready' ? result.value : []
   const entry = editId ? entries.find(({ id }) => id === editId) : undefined
   const { consumed } = summarizeDiary(entries)

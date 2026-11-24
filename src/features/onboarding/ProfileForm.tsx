@@ -2,7 +2,18 @@ import { Select } from '../../components/ui/Select'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Card } from '../../components/ui/Card'
-import { calculateNutritionPlan } from '../../services/nutrition/calculator'
+import {
+  goalMode,
+  planNutrients,
+  selectedPlan,
+} from '../../services/nutrition/goal-targets'
+import type { GoalSelection } from '../../services/nutrition/goal-targets'
+import {
+  draftTargets,
+  GoalFields,
+  GoalSummary,
+  readTargets,
+} from '../profile/GoalFields'
 import {
   activities,
   assertActivity,
@@ -16,7 +27,9 @@ import { useNutritionRepository } from '../../app/nutrition-context'
 import type {
   Activity,
   FormulaSex,
+  GoalMode,
   NutritionGoal,
+  ProfileSettings,
   TargetPlan,
   TargetPreference,
   UserProfile,
@@ -74,10 +87,12 @@ function goalInputs(draft: Draft) {
   return { activity: draft.activity, goal: draft.goal, weeklyRateKg }
 }
 
-function readProfile(draft: Draft): UserProfile {
+function readProfile(draft: Draft, mode: GoalMode): UserProfile {
   const base = measurements(draft)
   const targetPreference =
-    base.age < 18 ? 'tracking-only' : draft.targetPreference
+    base.age < 18 || (mode !== 'automatic' && !draft.targetPreference)
+      ? 'tracking-only'
+      : draft.targetPreference
   if (!targetPreference)
     throw new DomainError('errors.safety', 'Select a target safety option.')
   assertTargetPreference(targetPreference)
@@ -90,49 +105,37 @@ const stepTitles = [
   'onboarding.review',
 ]
 
-function PlanSummary({ plan }: { plan: TargetPlan }) {
-  const { t, number } = useLocale()
-  if (plan.kind === 'tracking-only') {
-    return (
-      <div className="form-summary">
-        <strong>{t('onboarding.tracking')}</strong>
-        <p>{t(`onboarding.${plan.reason}`)}</p>
-      </div>
-    )
-  }
-  const { nutrients, rateLimited } = plan
-  return (
-    <div className="form-summary">
-      <strong>
-        {t('common.kcalDay', { value: number(nutrients.calories) })}
-      </strong>
-      <p>
-        {t('dashboard.protein')} {number(nutrients.proteinGrams)}{' '}
-        {t('common.g')} · {t('dashboard.fat')} {number(nutrients.fatGrams)}{' '}
-        {t('common.g')} · {t('dashboard.carbs')}{' '}
-        {number(nutrients.carbohydrateGrams)} {t('common.g')}
-      </p>
-      {rateLimited && <p>{t('onboarding.rateLimited')}</p>}
-    </div>
-  )
-}
-
 export function ProfileForm({
-  profile,
+  settings,
   section,
   onSaved,
   onCancel,
+  configureAutomatic,
 }: {
-  profile?: UserProfile
+  settings?: ProfileSettings
   section?: 'personal' | 'goals'
   onSaved?: () => void
   onCancel?: () => void
+  configureAutomatic?: boolean
 }) {
   const { t, number, errorText } = useLocale()
   const nutritionRepository = useNutritionRepository()
-  const firstStep = section === 'goals' ? 1 : 0
-  const [originalProfile] = useState(profile)
-  const [draft, setDraft] = useState(() => initialDraft(profile))
+  const profile = settings?.profile ?? null
+  const firstStep = section === 'goals' && profile ? 1 : 0
+  const [originalSettings] = useState(settings ?? null)
+  const originalProfile = originalSettings?.profile ?? null
+  const [draft, setDraft] = useState(() => initialDraft(profile ?? undefined))
+  const [mode, setMode] = useState<GoalMode>(() =>
+    configureAutomatic || !settings ? 'automatic' : goalMode(settings),
+  )
+  const [custom, setCustom] = useState(() =>
+    draftTargets(
+      settings?.goals?.custom ??
+        (settings?.plan.kind === 'custom'
+          ? settings.plan.nutrients
+          : undefined),
+    ),
+  )
   const [step, setStep] = useState(firstStep)
   const [plan, setPlan] = useState<TargetPlan>()
   const [error, setError] = useState<unknown>()
@@ -153,20 +156,28 @@ export function ProfileForm({
     if (saving) return
     setError(undefined)
     try {
-      if (step === 0 && !section) {
+      if (step === 0 && (!section || !originalProfile)) {
         measurements(draft)
         setStep(1)
         return
       }
-      const input = readProfile(draft)
+      const input = readProfile(draft, mode)
+      const selection: GoalSelection = {
+        mode,
+        ...(mode === 'custom' ? { custom: readTargets(custom) } : {}),
+      }
       if (step < 2) {
-        setPlan(calculateNutritionPlan(input))
+        setPlan(selectedPlan(input, selection))
         setStep(2)
         return
       }
       setSaving(true)
       try {
-        await nutritionRepository.saveProfile(input, originalProfile)
+        await nutritionRepository.saveProfile(
+          input,
+          originalSettings,
+          selection,
+        )
       } catch (issue) {
         if (issue instanceof DomainError) throw issue
         throw new DomainError('errors.saveProfile', 'Could not save profile.')
@@ -178,6 +189,9 @@ export function ProfileForm({
       setSaving(false)
     }
   }
+
+  const previousCalories = settings && planNutrients(settings.plan)?.calories
+  const nextCalories = plan && planNutrients(plan)?.calories
 
   return (
     <Card className="form-card">
@@ -248,6 +262,14 @@ export function ProfileForm({
         )}
         {step === 1 && (
           <>
+            {!section && (
+              <GoalFields
+                mode={mode}
+                onMode={setMode}
+                draft={custom}
+                onDraft={setCustom}
+              />
+            )}
             <Select
               label={t('profile.activity')}
               required
@@ -293,7 +315,7 @@ export function ProfileForm({
                 }))}
               />
             )}
-            {Number(draft.age) >= 18 && (
+            {mode === 'automatic' && Number(draft.age) >= 18 && (
               <Select
                 label={t('onboarding.safety')}
                 hint={t('onboarding.safetyHint')}
@@ -312,9 +334,19 @@ export function ProfileForm({
         )}
         {step === 2 && plan && (
           <>
-            <PlanSummary plan={plan} />
+            <GoalSummary plan={plan} />
+            {previousCalories !== undefined &&
+              nextCalories !== undefined &&
+              previousCalories !== nextCalories && (
+                <p className="field-hint">
+                  {t('targetModes.changed', {
+                    before: number(previousCalories),
+                    after: number(nextCalories),
+                  })}
+                </p>
+              )}
             {section && (
-              <p className="field-hint">{t('profile.recalculate')}</p>
+              <p className="field-hint">{t('targetModes.effective')}</p>
             )}
           </>
         )}
@@ -333,7 +365,11 @@ export function ProfileForm({
                 if (step === firstStep) onCancel?.()
                 else {
                   setError(undefined)
-                  setStep(section ? firstStep : step - 1)
+                  setStep(
+                    section === 'personal' && originalProfile
+                      ? firstStep
+                      : step - 1,
+                  )
                 }
               }}
             >
@@ -346,7 +382,7 @@ export function ProfileForm({
                 ? 'common.continue'
                 : saving
                   ? 'common.saving'
-                  : profile
+                  : section
                     ? 'profile.save'
                     : 'onboarding.finish',
             )}
