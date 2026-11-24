@@ -1,0 +1,41 @@
+import '@fontsource-variable/manrope'
+import './styles/app.css'
+import { StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import { RouterProvider } from 'react-router/dom'
+import { router } from './app/router'
+import { localization } from './i18n'
+import { nutritionRepository } from './services/storage/indexeddb'
+
+async function start() {
+  const { instance, ready } = localization
+  await ready
+  const saved = await nutritionRepository.getLanguage().catch(() => undefined)
+  if (saved) await instance.changeLanguage(saved)
+  const updateDocument = () => {
+    document.documentElement.lang = instance.resolvedLanguage ?? 'en'
+    document
+      .querySelector('meta[name="description"]')
+      ?.setAttribute('content', instance.t('common.description'))
+  }
+  updateDocument()
+  instance.on('languageChanged', updateDocument)
+  nutritionRepository.observe(
+    () => nutritionRepository.getLanguage(),
+    (language) => {
+      if (language && instance.resolvedLanguage !== language)
+        void instance.changeLanguage(language)
+    },
+    () => {},
+  )
+
+  const root = document.getElementById('root')
+  if (!root) throw new Error('Missing application root')
+  createRoot(root).render(
+    <StrictMode>
+      <RouterProvider router={router} />
+    </StrictMode>,
+  )
+}
+
+void start()
