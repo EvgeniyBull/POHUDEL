@@ -13,7 +13,7 @@ npm ci
 npm run dev
 ```
 
-Use `npm.cmd` in Windows PowerShell if execution policy blocks `npm.ps1`. No environment variables or external accounts are required.
+Use `npm.cmd` in Windows PowerShell if execution policy blocks `npm.ps1`. Guest mode needs no environment variables or external accounts. See [Supabase setup](src/services/supabase/README.md) for optional authentication, SQL verification, and the Phase 6 synchronization boundary.
 
 ```sh
 npm run typecheck
@@ -66,8 +66,9 @@ The bundled catalog is a small set of generic foods from [USDA Standard Referenc
 - `src/services/storage/repository.ts` defines the persistence interface. The Dexie implementation stores one profile and its plan, the food catalog, diary entries, and weight history in the browser’s IndexedDB database named `pohudel`. Related writes are transactional. Live queries keep the UI current with committed data.
 - IndexedDB version 2 adds a `preferences` table and a `[day+slot]` diary index. Favorites, recent-use timestamps, meal copy provenance, and weight notes are optional fields. The upgrade preserves existing records and initializes recent-use ordering from previously logged dates where available.
 - IndexedDB version 3 adds `recipes`, `mealPlan`, `plannerSettings`, and `shopping`. It seeds bilingual recipes, preserves earlier tables, and adds a unique optional `planEntryId` index to diary entries. Planner operations use a repository on the existing Dexie connection.
-- Data is scoped to the browser profile and origin, including the port. It persists across reloads and normal browser restarts. Clearing site data or using private browsing can remove it. Accounts, sync, and export are future work.
-- `src/services/ai`, `src/services/supabase`, and `supabase/` reserve integration boundaries. Scanner remains a bilingual preview of a future feature. Keep privileged credentials server-side when adding those services.
+- The guest database remains `pohudel` at version 3. Verified accounts use separate version-3 caches keyed by project and user ID. Signing out selects the guest repository. Session changes remount the data views. Language stays a device-level preference and uses the existing IndexedDB entry.
+- Profile & Settings exports a version-1 `pohudel-data` JSON snapshot from the current repository, including nutrition targets, foods, diary, weight, recipes, meal plan, planner preferences, and shopping items. Export excludes account identity and Auth credentials. It is a portable snapshot, with no import action in Phase 5.
+- Data is scoped to the browser profile and origin, including the port. Clearing site data or using private browsing can remove it. Phase 5 account data is device-local. The SQL schema and sync abstractions are prepared for Phase 6. Scanner remains a bilingual preview.
 - The npm override is scoped to Workbox’s build-time `glob` dependency. Recheck the override when Workbox updates its dependency range.
 
 ## PWA deployment

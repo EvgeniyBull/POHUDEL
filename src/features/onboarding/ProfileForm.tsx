@@ -12,7 +12,7 @@ import {
   changeRates,
   goals,
 } from '../../services/nutrition/profile'
-import { nutritionRepository } from '../../services/storage/indexeddb'
+import { useNutritionRepository } from '../../app/nutrition-context'
 import type {
   Activity,
   FormulaSex,
@@ -129,6 +129,7 @@ export function ProfileForm({
   onCancel?: () => void
 }) {
   const { t, number, errorText } = useLocale()
+  const nutritionRepository = useNutritionRepository()
   const firstStep = section === 'goals' ? 1 : 0
   const [originalProfile] = useState(profile)
   const [draft, setDraft] = useState(() => initialDraft(profile))

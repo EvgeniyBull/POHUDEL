@@ -16,7 +16,7 @@ import {
   summarizeDiary,
 } from '../../services/nutrition/food'
 import { calorieBalance } from '../../services/nutrition/totals'
-import { nutritionRepository } from '../../services/storage/indexeddb'
+import { useNutritionRepository } from '../../app/nutrition-context'
 import type { MealSlot } from '../../types/nutrition'
 import {
   assertDiaryDay,
@@ -33,6 +33,7 @@ type Feedback = { key: string; added?: number; skipped?: number }
 
 export function Component() {
   const { t, number, day: formatDay } = useLocale()
+  const nutritionRepository = useNutritionRepository()
   const { plan } = useProfileSettings()
   const target = plan.kind === 'calculated' ? plan.nutrients : null
   const [params, setParams] = useSearchParams()
@@ -46,7 +47,7 @@ export function Component() {
   const initialSlot = isMealSlot(selectedSlot) ? selectedSlot : 'breakfast'
   const loadEntries = useCallback(
     () => nutritionRepository.listDiary(day),
-    [day],
+    [day, nutritionRepository],
   )
   const { result, retry } = useStoredData(loadEntries)
   const entries = result.kind === 'ready' ? result.value : []

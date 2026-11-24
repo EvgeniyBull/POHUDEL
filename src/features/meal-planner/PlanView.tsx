@@ -1,3 +1,4 @@
+import { useNutritionRepository } from '../../app/nutrition-context'
 import { useState } from 'react'
 import { CalendarDays } from 'lucide-react'
 import { Card } from '../../components/ui/Card'
@@ -24,7 +25,7 @@ import {
   PreferencesForm,
 } from './PlanForms'
 import type { Assignment } from './PlanForms'
-import { field, planner, usePlannerAction } from './planner-ui'
+import { field, usePlannerAction } from './planner-ui'
 
 type Panel =
   | { kind: 'assign'; assignment: Assignment }
@@ -57,6 +58,7 @@ export function PlanView({
   onRecipe: (id: string) => void
 }) {
   const { t, day: formatDay, calendarDate } = useLocale()
+  const { planner } = useNutritionRepository()
   const { run, pending, message } = usePlannerAction()
   const [panel, setPanel] = useState<Panel>()
   const [feedback, setFeedback] = useState<Feedback>()

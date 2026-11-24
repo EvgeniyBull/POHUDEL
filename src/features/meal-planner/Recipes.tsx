@@ -1,3 +1,4 @@
+import { useNutritionRepository } from '../../app/nutrition-context'
 import { ChevronLeft, Plus, Star } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { NutrientValues } from '../../components/shared/NutrientValues'
@@ -15,7 +16,7 @@ import { ActionError, MealSelect } from './PlannerControls'
 import { RecipeEditor } from './RecipeEditor'
 import { RecipePhoto } from './RecipePhoto'
 import { photoSource, recipePhoto } from './recipe-photo'
-import { field, planner, usePlannerAction } from './planner-ui'
+import { field, usePlannerAction } from './planner-ui'
 
 function RecipeMealForm({
   recipe,
@@ -33,6 +34,7 @@ function RecipeMealForm({
   onSaved: () => void
 }) {
   const { t } = useLocale()
+  const { planner } = useNutritionRepository()
   const { pending, message, run } = usePlannerAction()
   return (
     <form
@@ -123,6 +125,7 @@ function RecipeDetails({
   onBack: () => void
 }) {
   const { t, language, number } = useLocale()
+  const { planner } = useNutritionRepository()
   const { run, pending, message } = usePlannerAction()
   const [mode, setMode] = useState<'plan' | 'diary' | 'delete'>()
   const [status, setStatus] = useState('')
@@ -345,6 +348,7 @@ export function Recipes({
   onSelect: (id?: string) => void
 }) {
   const { t, language, number } = useLocale()
+  const { planner } = useNutritionRepository()
   const { run, pending, message } = usePlannerAction()
   const [editing, setEditing] = useState<'new' | 'edit'>()
   const [search, setSearch] = useState('')

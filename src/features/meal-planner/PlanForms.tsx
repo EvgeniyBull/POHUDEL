@@ -1,3 +1,4 @@
+import { useNutritionRepository } from '../../app/nutrition-context'
 import { Card } from '../../components/ui/Card'
 import { DatePicker } from '../../components/ui/DatePicker'
 import { Select } from '../../components/ui/Select'
@@ -23,7 +24,7 @@ import {
   MealCheckboxes,
   PlannerFormHeading,
 } from './PlannerControls'
-import { field, planner, terms, usePlannerAction } from './planner-ui'
+import { field, terms, usePlannerAction } from './planner-ui'
 import { useState } from 'react'
 
 export interface Assignment {
@@ -44,6 +45,7 @@ export function PlanMealForm({
   onSaved: () => void
 }) {
   const { t, language, number } = useLocale()
+  const { planner } = useNutritionRepository()
   const { run, pending, message } = usePlannerAction()
   const { meal, day, slot } = assignment
   const [recipeId, setRecipeId] = useState(meal?.recipe.id ?? '')
@@ -137,6 +139,7 @@ export function PlannedLogForm({
   onSaved: (result: { added: number; skipped: number }) => void
 }) {
   const { t, language, number } = useLocale()
+  const { planner } = useNutritionRepository()
   const { run, pending, message } = usePlannerAction()
   const single = meals.length === 1 ? meals[0] : undefined
   const [portion, setPortion] = useState(String(single?.servings ?? 1))
@@ -223,6 +226,7 @@ export function PreferencesForm({
   onSaved: () => void
 }) {
   const { t, number } = useLocale()
+  const { planner } = useNutritionRepository()
   const { run, pending, message } = usePlannerAction()
   const [count, setCount] = useState(value.slots.length)
   return (

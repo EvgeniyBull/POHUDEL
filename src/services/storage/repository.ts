@@ -8,10 +8,30 @@ import type {
   UserProfile,
   WeightRecord,
 } from '../../types/nutrition.ts'
+import type {
+  PlanEntry,
+  PlannerPreferences,
+  Recipe,
+  ShoppingItem,
+} from '../../types/planner.ts'
 import type { PlannerRepository } from './planner-repository.ts'
 
 export interface NutritionRepository {
   readonly planner: PlannerRepository
+  exportData(): Promise<{
+    schema: string
+    version: number
+    exportedAt: string
+    settings: ProfileSettings | null
+    preferences: { language: Language } | null
+    foods: Food[]
+    diary: DiaryEntry[]
+    weights: WeightRecord[]
+    recipes: Recipe[]
+    mealPlan: PlanEntry[]
+    plannerPreferences: PlannerPreferences
+    shopping: ShoppingItem[]
+  }>
   getSettings(): Promise<ProfileSettings | undefined>
   saveProfile(profile: UserProfile, expected?: UserProfile): Promise<void>
   getLanguage(): Promise<Language | undefined>

@@ -1,3 +1,4 @@
+import { useNutritionRepository } from '../../app/nutrition-context'
 import { useCallback } from 'react'
 import { CalendarRange, CookingPot, ShoppingBasket } from 'lucide-react'
 import { useSearchParams } from 'react-router'
@@ -13,12 +14,6 @@ import { localDateKey, shiftDay } from '../../utils/local-date'
 import { PlanView } from './PlanView'
 import { Recipes } from './Recipes'
 import { ShoppingList } from './ShoppingList'
-import {
-  loadPreferences,
-  loadRecipes,
-  loadShopping,
-  planner,
-} from './planner-ui'
 
 const sections = [
   { value: 'plan', icon: CalendarRange },
@@ -39,6 +34,7 @@ function selectedDay(value: string | null, today: string) {
 
 export function Component() {
   const { t } = useLocale()
+  const { planner } = useNutritionRepository()
   const [params, setParams] = useSearchParams()
   const { plan } = useProfileSettings()
   const today = localDateKey(useLocalDay())
@@ -49,11 +45,17 @@ export function Component() {
   const loadPlan = useCallback(() => {
     const first = weekStart(day)
     return planner.listPlan(first, shiftDay(first, 6))
-  }, [day])
-  const recipes = useStoredData(loadRecipes)
+  }, [day, planner])
+  const recipes = useStoredData(
+    useCallback(() => planner.listRecipes(), [planner]),
+  )
   const meals = useStoredData(loadPlan)
-  const preferences = useStoredData(loadPreferences)
-  const shopping = useStoredData(loadShopping)
+  const preferences = useStoredData(
+    useCallback(() => planner.getPreferences(), [planner]),
+  )
+  const shopping = useStoredData(
+    useCallback(() => planner.listShopping(), [planner]),
+  )
 
   function change(tab: Section, date = day, view = mode, recipe?: string) {
     const next = new URLSearchParams()

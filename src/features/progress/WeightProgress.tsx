@@ -1,3 +1,4 @@
+import { useCallback } from 'react'
 import { useState } from 'react'
 import { Scale } from 'lucide-react'
 import { StorageError } from '../../components/shared/StorageError'
@@ -11,13 +12,12 @@ import {
   weightsForPeriod,
 } from '../../services/nutrition/analytics'
 import type { WeightPeriod } from '../../services/nutrition/analytics'
-import { nutritionRepository } from '../../services/storage/indexeddb'
+import { useNutritionRepository } from '../../app/nutrition-context'
 import type { NutritionGoal, WeightRecord } from '../../types/nutrition'
 import { dateFromKey, dayNumber, shiftDay } from '../../utils/local-date'
 import { TrendChart } from './TrendChart'
 import { WeightForm } from './WeightForm'
 
-const loadWeights = () => nutritionRepository.listWeights()
 const periods = [7, 30, 90, 'all'] as const
 
 export function WeightProgress({
@@ -28,6 +28,11 @@ export function WeightProgress({
   goal?: NutritionGoal
 }) {
   const { t, number, signed, calendarDate } = useLocale()
+  const nutritionRepository = useNutritionRepository()
+  const loadWeights = useCallback(
+    () => nutritionRepository.listWeights(),
+    [nutritionRepository],
+  )
   const { result, retry } = useStoredData(loadWeights)
   const [period, setPeriod] = useState<WeightPeriod>(30)
   const [form, setForm] = useState<{ initial?: WeightRecord }>()

@@ -14,6 +14,11 @@ export const paths = {
   planner: '/meal-planner',
   progress: '/progress',
   profile: '/profile',
+  login: '/auth/login',
+  register: '/auth/register',
+  forgot: '/auth/forgot-password',
+  reset: '/auth/reset-password',
+  callback: '/auth/callback',
 }
 
 export const primaryNavigation = [

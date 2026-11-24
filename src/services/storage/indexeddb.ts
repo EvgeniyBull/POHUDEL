@@ -11,6 +11,7 @@ import type {
   UserProfile,
   WeightRecord,
 } from '../../types/nutrition.ts'
+import type { PlanEntry } from '../../types/planner.ts'
 import { assertDiaryDay, localDateKey } from '../../utils/local-date.ts'
 import { DomainError } from '../../utils/DomainError.ts'
 import { calculateNutritionPlan } from '../nutrition/calculator.ts'
@@ -50,6 +51,12 @@ function missingFood() {
 }
 
 export class IndexedDbNutritionRepository implements NutritionRepository {
+  static forAccount(id: string, project: string) {
+    if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id))
+      throw new Error('Invalid account ID')
+    return new IndexedDbNutritionRepository(`pohudel-account:${project}:${id}`)
+  }
+
   private readonly db: Dexie
   private readonly settings: Table<SettingsRow, 'local'>
   private readonly preferences: Table<PreferencesRow, 'local'>
@@ -111,6 +118,24 @@ export class IndexedDbNutritionRepository implements NutritionRepository {
   async getSettings() {
     const row = await this.settings.get('local')
     return row && { profile: row.profile, plan: row.plan }
+  }
+
+  async exportData() {
+    const tables = this.db.tables
+    return await this.db.transaction('r', tables, async () => ({
+      schema: 'pohudel-data',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      settings: (await this.getSettings()) ?? null,
+      preferences: (await this.preferences.get('local')) ?? null,
+      foods: await this.foods.toArray(),
+      diary: await this.entries.toArray(),
+      weights: await this.weights.toArray(),
+      recipes: await this.planner.listRecipes(),
+      mealPlan: await this.db.table<PlanEntry>('mealPlan').toArray(),
+      plannerPreferences: await this.planner.getPreferences(),
+      shopping: await this.planner.listShopping(),
+    }))
   }
 
   async getLanguage() {
@@ -351,5 +376,4 @@ export class IndexedDbNutritionRepository implements NutritionRepository {
   }
 }
 
-export const nutritionRepository: NutritionRepository =
-  new IndexedDbNutritionRepository()
+export const nutritionRepository = new IndexedDbNutritionRepository()

@@ -9,7 +9,7 @@ import {
   isMealSlot,
   mealSlots,
 } from '../../services/nutrition/food'
-import { nutritionRepository } from '../../services/storage/indexeddb'
+import { useNutritionRepository } from '../../app/nutrition-context'
 import type { DiaryEntry, MealAddress } from '../../types/nutrition'
 import { DomainError } from '../../utils/DomainError'
 import { assertDiaryDay, shiftDay } from '../../utils/local-date'
@@ -40,6 +40,7 @@ export function CopyMeal({
   onCopied: (day: string, result: { added: number; skipped: number }) => void
 }) {
   const { t, number, foodName, errorText } = useLocale()
+  const nutritionRepository = useNutritionRepository()
   const [preview, setPreview] = useState<Preview>()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<unknown>()

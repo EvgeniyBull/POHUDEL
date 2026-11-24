@@ -8,6 +8,7 @@ import { useLocale } from '../../i18n/useLocale'
 import { nutritionRepository } from '../../services/storage/indexeddb'
 import type { Language } from '../../types/nutrition'
 import { ProfileForm } from '../onboarding/ProfileForm'
+import { AccountPanel } from '../auth/AccountPanel'
 import pkg from '../../../package.json' with { type: 'json' }
 
 export function Component() {
@@ -48,6 +49,7 @@ export function Component() {
         </p>
       )}
       <div className="feature-stack">
+        <AccountPanel />
         {editing ? (
           <ProfileForm
             key={editing}

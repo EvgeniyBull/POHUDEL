@@ -1,13 +1,13 @@
+import { useCallback } from 'react'
 import { useState } from 'react'
 import { Search, Star } from 'lucide-react'
 import { StorageError } from '../../components/shared/StorageError'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { useStoredData } from '../../hooks/useStoredData'
 import { useLocale } from '../../i18n/useLocale'
-import { nutritionRepository } from '../../services/storage/indexeddb'
+import { useNutritionRepository } from '../../app/nutrition-context'
 import type { Food } from '../../types/nutrition'
 
-const loadFoods = () => nutritionRepository.listFoods()
 const filters = ['search', 'recent', 'favorites'] as const
 
 export function FoodPicker({
@@ -18,6 +18,11 @@ export function FoodPicker({
   onPick: (food: Food) => void
 }) {
   const { t, number, foodName, language } = useLocale()
+  const nutritionRepository = useNutritionRepository()
+  const loadFoods = useCallback(
+    () => nutritionRepository.listFoods(),
+    [nutritionRepository],
+  )
   const { result, retry } = useStoredData(loadFoods)
   const [filter, setFilter] = useState<(typeof filters)[number]>('search')
   const [search, setSearch] = useState('')

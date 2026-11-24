@@ -1,15 +1,9 @@
 import { useRef, useState } from 'react'
 import { useLocale } from '../../i18n/useLocale'
-import { nutritionRepository } from '../../services/storage/indexeddb'
 import { ingredientUnits } from '../../types/planner'
 import type { IngredientUnit, LocalizedText } from '../../types/planner'
 import type { Language } from '../../types/nutrition'
 import { DomainError } from '../../utils/DomainError'
-
-export const planner = nutritionRepository.planner
-export const loadRecipes = () => planner.listRecipes()
-export const loadPreferences = () => planner.getPreferences()
-export const loadShopping = () => planner.listShopping()
 
 export function field(data: FormData, name: string) {
   return String(data.get(name) ?? '').trim()

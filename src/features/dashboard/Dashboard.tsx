@@ -10,7 +10,7 @@ import { Skeleton } from '../../components/ui/Skeleton'
 import { useLocalDay } from '../../hooks/useLocalDay'
 import { useStoredData } from '../../hooks/useStoredData'
 import { summarizeDiary } from '../../services/nutrition/food'
-import { nutritionRepository } from '../../services/storage/indexeddb'
+import { useNutritionRepository } from '../../app/nutrition-context'
 import { localDateKey } from '../../utils/local-date'
 import { CalorieCard } from './CalorieCard'
 import { MacroCard } from './MacroCard'
@@ -18,18 +18,19 @@ import { MealOverview } from './MealOverview'
 
 export function Component() {
   const { t, day: formatDay } = useLocale()
+  const nutritionRepository = useNutritionRepository()
   const now = useLocalDay()
   const day = localDateKey(now)
   const { plan } = useProfileSettings()
   const target = plan.kind === 'calculated' ? plan.nutrients : null
   const loadEntries = useCallback(
     () => nutritionRepository.listDiary(day),
-    [day],
+    [day, nutritionRepository],
   )
   const { result, retry } = useStoredData(loadEntries)
   const loadPlan = useCallback(
     () => nutritionRepository.planner.listPlan(day, day),
-    [day],
+    [day, nutritionRepository],
   )
   const planned = useStoredData(loadPlan).result
   if (result.kind === 'loading') return <Skeleton />

@@ -20,7 +20,7 @@ import { Skeleton } from '../../components/ui/Skeleton'
 import { useStoredData } from '../../hooks/useStoredData'
 import { useLocale } from '../../i18n/useLocale'
 import { summarizeNutritionRange } from '../../services/nutrition/analytics'
-import { nutritionRepository } from '../../services/storage/indexeddb'
+import { useNutritionRepository } from '../../app/nutrition-context'
 import type { Nutrients } from '../../types/nutrition'
 import { dayNumber, shiftDay } from '../../utils/local-date'
 import { TrendChart } from './TrendChart'
@@ -123,11 +123,12 @@ export function NutritionProgress({
   target: Nutrients | null
 }) {
   const { t, number } = useLocale()
+  const nutritionRepository = useNutritionRepository()
   const [period, setPeriod] = useState<7 | 30>(7)
   const firstDay = shiftDay(today, -29)
   const loadDiary = useCallback(
     () => nutritionRepository.listDiaryRange(firstDay, today),
-    [firstDay, today],
+    [firstDay, today, nutritionRepository],
   )
   const { result, retry } = useStoredData(loadDiary)
   if (result.kind === 'loading') return <Skeleton />

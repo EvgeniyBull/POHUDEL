@@ -2,7 +2,7 @@ import { useLocale } from '../../i18n/useLocale'
 import { useState } from 'react'
 import { Card } from '../../components/ui/Card'
 import { calculatePortion } from '../../services/nutrition/food'
-import { nutritionRepository } from '../../services/storage/indexeddb'
+import { useNutritionRepository } from '../../app/nutrition-context'
 import type { DiaryEntry, MealSlot } from '../../types/nutrition'
 
 export function DiaryMeal({
@@ -19,6 +19,7 @@ export function DiaryMeal({
   onDeleted: (id: string) => void
 }) {
   const { t, foodName, number: formatNumber } = useLocale()
+  const nutritionRepository = useNutritionRepository()
   const [confirmId, setConfirmId] = useState<string>()
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')

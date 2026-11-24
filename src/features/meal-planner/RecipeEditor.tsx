@@ -1,3 +1,4 @@
+import { useNutritionRepository } from '../../app/nutrition-context'
 import { useState } from 'react'
 import {
   nutrientKeys,
@@ -24,7 +25,6 @@ import {
   field,
   ingredientUnit,
   localized,
-  planner,
   terms,
   usePlannerAction,
 } from './planner-ui'
@@ -51,6 +51,7 @@ export function RecipeEditor({
         ingredient,
       })) ?? [{ id: crypto.randomUUID() }],
   )
+  const { planner } = useNutritionRepository()
   const { run, pending, message } = usePlannerAction()
 
   return (

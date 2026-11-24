@@ -14,7 +14,7 @@ import {
   isMealSlot,
   mealSlots,
 } from '../../services/nutrition/food'
-import { nutritionRepository } from '../../services/storage/indexeddb'
+import { useNutritionRepository } from '../../app/nutrition-context'
 import type {
   DiaryEntry,
   DiaryEntryInput,
@@ -60,6 +60,7 @@ export function FoodEntryForm({
   onCancel: () => void
 }) {
   const { t, errorText } = useLocale()
+  const nutritionRepository = useNutritionRepository()
   const [mode, setMode] = useState<'catalog' | 'custom'>('catalog')
   const [selected, setSelected] = useState(entry?.food)
   const [custom, setCustom] = useState(() => customDraft(entry?.food))

@@ -6,9 +6,11 @@ import { RouterProvider } from 'react-router/dom'
 import { router } from './app/router'
 import { localization } from './i18n'
 import { nutritionRepository } from './services/storage/indexeddb'
+import { initializeAuth } from './services/supabase/client'
 
 async function start() {
   const { instance, ready } = localization
+  const authReady = initializeAuth().catch(() => {})
   await ready
   const saved = await nutritionRepository.getLanguage().catch(() => undefined)
   if (saved) await instance.changeLanguage(saved)
@@ -31,6 +33,7 @@ async function start() {
 
   const root = document.getElementById('root')
   if (!root) throw new Error('Missing application root')
+  await authReady
   createRoot(root).render(
     <StrictMode>
       <RouterProvider router={router} />

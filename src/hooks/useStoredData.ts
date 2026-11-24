@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
-import { nutritionRepository } from '../services/storage/indexeddb'
+import { useNutritionRepository } from '../app/nutrition-context'
 
 type QueryResult<T> =
   { kind: 'loading' } | { kind: 'ready'; value: T } | { kind: 'error' }
 
 export function useStoredData<T>(query: () => Promise<T>) {
+  const nutritionRepository = useNutritionRepository()
   const [attempt, setAttempt] = useState(0)
   const [snapshot, setSnapshot] = useState<{
     query: typeof query
@@ -19,7 +20,7 @@ export function useStoredData<T>(query: () => Promise<T>) {
           setSnapshot({ query, attempt, result: { kind: 'ready', value } }),
         () => setSnapshot({ query, attempt, result: { kind: 'error' } }),
       ),
-    [query, attempt],
+    [query, attempt, nutritionRepository],
   )
 
   const result: QueryResult<T> =

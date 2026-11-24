@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Card } from '../../components/ui/Card'
 import { DatePicker } from '../../components/ui/DatePicker'
 import { useLocale } from '../../i18n/useLocale'
-import { nutritionRepository } from '../../services/storage/indexeddb'
+import { useNutritionRepository } from '../../app/nutrition-context'
 import type { WeightRecord } from '../../types/nutrition'
 import { parseDecimal } from '../../utils/decimal'
 
@@ -18,6 +18,7 @@ export function WeightForm({
   onCancel: () => void
 }) {
   const { t, errorText } = useLocale()
+  const nutritionRepository = useNutritionRepository()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<unknown>()
   const heading = useRef<HTMLHeadingElement>(null)

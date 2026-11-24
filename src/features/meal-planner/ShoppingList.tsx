@@ -1,3 +1,4 @@
+import { useNutritionRepository } from '../../app/nutrition-context'
 import { useState } from 'react'
 import { ShoppingBasket, Trash2 } from 'lucide-react'
 import { Card } from '../../components/ui/Card'
@@ -15,7 +16,7 @@ import { parseDecimal } from '../../utils/decimal'
 import { DomainError } from '../../utils/DomainError'
 import { dateFromKey, shiftDay } from '../../utils/local-date'
 import { ActionError, UnitSelect } from './PlannerControls'
-import { field, ingredientUnit, planner, usePlannerAction } from './planner-ui'
+import { field, ingredientUnit, usePlannerAction } from './planner-ui'
 
 type Scope = 'day' | 'week' | 'days' | 'meals'
 const scopes: Scope[] = ['day', 'week', 'days', 'meals']
@@ -30,6 +31,7 @@ export function ShoppingList({
   items: ShoppingItem[]
 }) {
   const { t, number, day: formatDay, shortDay, language } = useLocale()
+  const { planner } = useNutritionRepository()
   const { run, pending, message } = usePlannerAction()
   const [scope, setScope] = useState<Scope>('day')
   const [selected, setSelected] = useState<string[]>([])
