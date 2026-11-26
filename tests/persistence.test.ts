@@ -5,7 +5,7 @@ import { IndexedDbNutritionRepository } from '../src/services/storage/indexeddb.
 import type { DiaryEntryInput, UserProfile } from '../src/types/nutrition.ts'
 import { localDateKey } from '../src/utils/local-date.ts'
 
-test('IndexedDB persists settings, weights, catalog, and diary CRUD across reopen', async () => {
+test('guest IndexedDB v3 supports profile and diary CRUD across reopen on HTTP LAN', async (t) => {
   const profile: UserProfile = {
     age: 30,
     sex: 'female',
@@ -32,12 +32,23 @@ test('IndexedDB persists settings, weights, catalog, and diary CRUD across reope
     },
   }
   const dbName = `pohudel-persistence-${crypto.randomUUID()}`
+  const original = Object.getOwnPropertyDescriptor(crypto, 'randomUUID')
+  Object.defineProperty(crypto, 'randomUUID', {
+    configurable: true,
+    value: undefined,
+  })
+  t.after(() => {
+    Reflect.deleteProperty(crypto, 'randomUUID')
+    if (original) Object.defineProperty(crypto, 'randomUUID', original)
+  })
   let repository = new IndexedDbNutritionRepository(dbName)
   try {
+    assert.equal(repository.diaryJournal, undefined)
     assert.equal(await repository.getSettings(), undefined)
     await repository.saveProfile(profile)
+    await repository.saveProfile({ ...profile, age: 31 })
     const settings = await repository.getSettings()
-    assert.deepEqual(settings?.profile, profile)
+    assert.deepEqual(settings?.profile, { ...profile, age: 31 })
     assert.equal(settings.plan.kind, 'calculated')
     const catalog = await repository.listFoods()
     const apple = catalog.find(({ name }) => name.includes('Apple'))
@@ -55,6 +66,10 @@ test('IndexedDB persists settings, weights, catalog, and diary CRUD across reope
     assert.deepEqual(await repository.listWeights(), [{ day, weightKg: 75 }])
     const [entry] = await repository.listDiary(day)
     assert.ok(entry)
+    assert.match(
+      entry.id,
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    )
     assert.equal(entry.food.name, 'Homemade porridge')
     assert.equal(entry.portionGrams, 125)
     assert.equal(

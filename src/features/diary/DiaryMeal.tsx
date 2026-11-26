@@ -4,6 +4,7 @@ import { Card } from '../../components/ui/Card'
 import { calculatePortion } from '../../services/nutrition/food'
 import { useNutritionRepository } from '../../app/nutrition-context'
 import type { DiaryEntry, MealSlot } from '../../types/nutrition'
+import { reportDevelopmentError } from '../../utils/development-diagnostics'
 
 export function DiaryMeal({
   slot,
@@ -31,7 +32,8 @@ export function DiaryMeal({
       await nutritionRepository.deleteEntry(id)
       setConfirmId(undefined)
       onDeleted(id)
-    } catch {
+    } catch (issue) {
+      reportDevelopmentError('diary.delete', issue)
       setError('errors.deleteEntry')
     } finally {
       setDeleting(false)

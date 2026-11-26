@@ -38,6 +38,7 @@ export type Mutation = EntityVersion & {
   operationId: string
   baseRevision: string | null
   createdAt: number
+  restore?: boolean
 }
 
 export type PendingMutation = Mutation & { attempts: number; retryAt: number }
@@ -71,7 +72,10 @@ export interface CloudRepository {
 export interface SyncJournal {
   readonly scope: AccountScope
   // Implement with a cross-tab lock or a durable lease in the account database.
-  exclusive<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T>
+  exclusive<T>(
+    signal: AbortSignal,
+    work: (checkLease?: () => void) => Promise<T>,
+  ): Promise<T>
   // Return ready heads only. Later mutations to the same record wait for an
   // acknowledgment, or for the conflict to be resolved.
   pending(now: number, limit: number): Promise<readonly PendingMutation[]>
@@ -89,5 +93,5 @@ export interface SyncJournal {
   checkpoint(): Promise<string | null>
   // Commit the cursor and changes together. Preserve both versions when an
   // incoming change overlaps a pending local edit, even on another tab.
-  applyPage(page: ChangePage): Promise<void>
+  applyPage(page: ChangePage, expectedCursor?: string | null): Promise<void>
 }

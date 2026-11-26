@@ -5,17 +5,25 @@ export function PasswordField({
   name = 'password',
   confirmation,
   existing,
+  newPassword,
 }: {
   name?: string
   confirmation?: boolean
   existing?: boolean
+  newPassword?: boolean
 }) {
   const { t } = useLocale()
   const [visible, setVisible] = useState(false)
   return (
     <div className="form-field">
       <label htmlFor={name}>
-        {t(confirmation ? 'auth.confirmPassword' : 'auth.password')}
+        {t(
+          confirmation
+            ? 'auth.confirmPassword'
+            : newPassword
+              ? 'auth.newPassword'
+              : 'auth.password',
+        )}
       </label>
       <div className="auth-password">
         <input

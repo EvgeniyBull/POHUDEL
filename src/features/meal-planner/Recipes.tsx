@@ -35,7 +35,7 @@ function RecipeMealForm({
 }) {
   const { t } = useLocale()
   const { planner } = useNutritionRepository()
-  const { pending, message, run } = usePlannerAction()
+  const { pending, message, run } = usePlannerAction('recipe.meal')
   return (
     <form
       className="data-form form-summary"

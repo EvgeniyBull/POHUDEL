@@ -1,5 +1,16 @@
 import { isTransientAuthIssue } from './auth-validation.ts'
 
+export function missingSessionOutcome<T extends { id: string }>(
+  cached: T | null,
+  error: unknown,
+  offline: boolean,
+) {
+  if (!cached) return { kind: 'guest' as const }
+  if ((offline && !error) || isTransientAuthIssue(error))
+    return { kind: 'cached' as const, ...cached }
+  return { kind: 'expired' as const }
+}
+
 export function sessionOutcome<T extends { id: string }>(
   user: T | null,
   error: unknown,

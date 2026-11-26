@@ -7,6 +7,7 @@ import {
 } from 'lucide-react'
 
 export const paths = {
+  welcome: '/welcome',
   onboarding: '/onboarding',
   home: '/',
   diary: '/diary',

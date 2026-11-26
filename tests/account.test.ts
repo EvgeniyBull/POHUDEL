@@ -47,7 +47,8 @@ test('validates credentials and rejects untrusted return destinations', () => {
     'bad value@example.invalid',
   ])
     assert.equal(validEmail(email), false)
-  assert.equal(passwordIssue('short', 'short'), 'auth.weakPassword')
+  assert.equal(passwordIssue('short', 'short', 8), 'auth.weakPassword')
+  assert.equal(passwordIssue('short', 'short', 5), null)
   assert.equal(
     passwordIssue('a'.repeat(8), 'b'.repeat(8)),
     'auth.passwordMismatch',

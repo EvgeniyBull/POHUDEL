@@ -19,9 +19,15 @@ export default defineConfig({
       ],
       workbox: {
         cleanupOutdatedCaches: true,
+        clientsClaim: true,
         globIgnores: ['**/pohudel-logo.png'],
         globPatterns: ['**/*.{js,css,html,png,jpg,svg,woff2,webmanifest}'],
         navigateFallback: 'index.html',
+        navigateFallbackDenylist: [
+          /^\/(?:api|rest\/v1|auth\/v1|functions\/v1|storage\/v1)(?:\/|$)/,
+        ],
+        // Precache static assets and the HTML shell only.
+        runtimeCaching: [],
       },
       manifest: {
         id: '/',

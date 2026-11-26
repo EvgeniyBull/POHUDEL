@@ -25,6 +25,7 @@ import type {
 } from '../../types/nutrition'
 import { parseDecimal } from '../../utils/decimal'
 import { DomainError } from '../../utils/DomainError'
+import { reportDevelopmentError } from '../../utils/development-diagnostics'
 import { FoodPicker } from './FoodPicker'
 
 function customDraft(food?: Food) {
@@ -116,6 +117,7 @@ export function FoodEntryForm({
       await nutritionRepository.saveEntry(input, entry?.id)
       onSaved()
     } catch (issue) {
+      reportDevelopmentError('diary.save', issue)
       setError(issue)
     } finally {
       setSaving(false)

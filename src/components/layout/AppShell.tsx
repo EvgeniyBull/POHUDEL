@@ -3,7 +3,6 @@ import { CircleUserRound } from 'lucide-react'
 import { Link, NavLink, Outlet, useLocation, useNavigation } from 'react-router'
 import { useEffect, useRef } from 'react'
 import { paths } from '../../app/routes'
-import { PwaUpdate } from '../shared/PwaUpdate'
 import { Skeleton } from '../ui/Skeleton'
 import { Navigation } from './Navigation'
 
@@ -52,7 +51,6 @@ export function AppShell() {
         className="main-content"
         aria-busy={state === 'loading'}
       >
-        <PwaUpdate />
         {state === 'loading' ? (
           <Skeleton />
         ) : (

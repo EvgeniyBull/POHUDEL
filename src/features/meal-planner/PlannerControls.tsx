@@ -1,3 +1,4 @@
+import { Checkbox } from '../../components/ui/Checkbox'
 import { Select } from '../../components/ui/Select'
 import { useEffect, useRef } from 'react'
 import { useLocale } from '../../i18n/useLocale'
@@ -53,8 +54,7 @@ export function MealCheckboxes({ slots }: { slots: readonly MealSlot[] }) {
     <div className="check-grid">
       {mealSlots.map((slot) => (
         <label className="check-tile" key={slot}>
-          <input
-            type="checkbox"
+          <Checkbox
             name="slots"
             value={slot}
             defaultChecked={slots.includes(slot)}

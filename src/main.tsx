@@ -7,12 +7,18 @@ import { router } from './app/router'
 import { localization } from './i18n'
 import { nutritionRepository } from './services/storage/indexeddb'
 import { initializeAuth } from './services/supabase/client'
+import { reportDevelopmentError } from './utils/development-diagnostics'
+import { OfflineStatus } from './components/shared/OfflineStatus'
+import { PwaUpdate } from './components/shared/PwaUpdate'
 
 async function start() {
   const { instance, ready } = localization
   const authReady = initializeAuth().catch(() => {})
   await ready
-  const saved = await nutritionRepository.getLanguage().catch(() => undefined)
+  const saved = await nutritionRepository.getLanguage().catch((issue) => {
+    reportDevelopmentError('storage.language', issue)
+    return undefined
+  })
   if (saved) await instance.changeLanguage(saved)
   const updateDocument = () => {
     document.documentElement.lang = instance.resolvedLanguage ?? 'en'
@@ -34,9 +40,15 @@ async function start() {
   const root = document.getElementById('root')
   if (!root) throw new Error('Missing application root')
   await authReady
-  createRoot(root).render(
+  // React Router reports errors caught by the route boundary via onError.
+  createRoot(root, { onCaughtError: () => {} }).render(
     <StrictMode>
-      <RouterProvider router={router} />
+      <OfflineStatus />
+      {window.isSecureContext && 'serviceWorker' in navigator && <PwaUpdate />}
+      <RouterProvider
+        router={router}
+        onError={(issue) => reportDevelopmentError('route', issue)}
+      />
     </StrictMode>,
   )
 }

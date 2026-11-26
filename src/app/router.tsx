@@ -5,6 +5,7 @@ import { Skeleton } from '../components/ui/Skeleton'
 import { ProfileGate } from './ProfileGate'
 import { AccountGate } from './AccountGate'
 import { paths } from './routes'
+import { Welcome } from '../features/auth/Welcome'
 
 export const router = createBrowserRouter([
   {
@@ -16,6 +17,7 @@ export const router = createBrowserRouter([
       </main>
     ),
     children: [
+      { path: paths.welcome, Component: Welcome },
       ...[
         paths.login,
         paths.register,

@@ -24,6 +24,8 @@ import {
   goals,
 } from '../../services/nutrition/profile'
 import { useNutritionRepository } from '../../app/nutrition-context'
+import { useAccount } from '../../app/account-context'
+import { reportDevelopmentError } from '../../utils/development-diagnostics'
 import type {
   Activity,
   FormulaSex,
@@ -120,6 +122,7 @@ export function ProfileForm({
 }) {
   const { t, number, errorText } = useLocale()
   const nutritionRepository = useNutritionRepository()
+  const account = useAccount()
   const profile = settings?.profile ?? null
   const firstStep = section === 'goals' && profile ? 1 : 0
   const [originalSettings] = useState(settings ?? null)
@@ -140,6 +143,7 @@ export function ProfileForm({
   const [plan, setPlan] = useState<TargetPlan>()
   const [error, setError] = useState<unknown>()
   const [saving, setSaving] = useState(false)
+  const submitting = useRef(false)
   const heading = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => {
@@ -153,7 +157,7 @@ export function ProfileForm({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (saving) return
+    if (submitting.current) return
     setError(undefined)
     try {
       if (step === 0 && (!section || !originalProfile)) {
@@ -171,6 +175,7 @@ export function ProfileForm({
         setStep(2)
         return
       }
+      submitting.current = true
       setSaving(true)
       try {
         await nutritionRepository.saveProfile(
@@ -179,6 +184,12 @@ export function ProfileForm({
           selection,
         )
       } catch (issue) {
+        reportDevelopmentError('onboarding.saveProfile', issue, {
+          stage: 'save-local-profile',
+          session: account.kind,
+          localCommitted: false,
+          syncQueued: false,
+        })
         if (issue instanceof DomainError) throw issue
         throw new DomainError('errors.saveProfile', 'Could not save profile.')
       }
@@ -186,6 +197,7 @@ export function ProfileForm({
     } catch (issue) {
       setError(issue)
     } finally {
+      submitting.current = false
       setSaving(false)
     }
   }

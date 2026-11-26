@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useAccount } from '../../app/account-context'
+import { useDiarySync } from '../../app/diary-sync-context'
 import { useNutritionRepository } from '../../app/nutrition-context'
 import { paths } from '../../app/routes'
 import { Card } from '../../components/ui/Card'
 import { useLocale } from '../../i18n/useLocale'
 import { authIssue } from '../../services/supabase/auth-validation'
 import { supabase } from '../../services/supabase/client'
+import { DiaryCloudPanel } from './DiaryCloudPanel'
 
 export function AccountPanel() {
   const account = useAccount()
+  const sync = useDiarySync()
   const repository = useNutritionRepository()
   const navigate = useNavigate()
   const { t, language } = useLocale()
@@ -33,10 +36,10 @@ export function AccountPanel() {
     try {
       await action()
     } catch (issue) {
-      setError(failure ?? authIssue(issue))
+      if (mounted.current) setError(failure ?? authIssue(issue))
     } finally {
       working.current = false
-      setPending(false)
+      if (mounted.current) setPending(false)
     }
   }
 
@@ -91,7 +94,11 @@ export function AccountPanel() {
                     : 'auth.verificationRequired',
               )}
             </p>
-            <p className="field-hint">{t('auth.localAccount')}</p>
+            {sync ? (
+              <DiaryCloudPanel />
+            ) : (
+              <p className="field-hint">{t('auth.localAccount')}</p>
+            )}
             <div className="form-actions">
               {account.providers?.includes('email') && (
                 <Link to={paths.forgot} className="action action-secondary">
@@ -105,12 +112,19 @@ export function AccountPanel() {
                 onClick={() =>
                   void run(async () => {
                     if (!supabase) return
+                    if (
+                      sync &&
+                      (await sync.journal.snapshot()).count &&
+                      !window.confirm(t('diarySync.logoutWarning'))
+                    )
+                      return
                     const { error } = await supabase.auth.signOut({
                       scope: 'local',
                     })
                     if (error) throw error
-                    await navigate(paths.home, { replace: true })
-                  })
+                    if (mounted.current)
+                      await navigate(paths.welcome, { replace: true })
+                  }, 'auth.logoutFailed')
                 }
               >
                 {t('auth.logout')}

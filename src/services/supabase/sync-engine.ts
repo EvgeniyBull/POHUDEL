@@ -10,7 +10,8 @@ export function retryDelay(attempts: number, random: number) {
 
 export type CycleResult =
   | { kind: 'ready'; hasMore: boolean }
-  | { kind: 'session' | 'unavailable' | 'cancelled' }
+  | { kind: 'session' | 'cancelled' }
+  | { kind: 'unavailable'; error: unknown }
 
 export class SyncEngine {
   private running?: Promise<CycleResult>
@@ -38,21 +39,28 @@ export class SyncEngine {
 
   run(signal: AbortSignal) {
     this.running ??= this.local
-      .exclusive(signal, () => this.cycle(signal))
-      .catch((): CycleResult => ({
-        kind: signal.aborted ? 'cancelled' : 'unavailable',
-      }))
+      .exclusive(signal, (checkLease) => this.cycle(signal, checkLease))
+      .catch((error: unknown): CycleResult =>
+        signal.aborted ? { kind: 'cancelled' } : { kind: 'unavailable', error },
+      )
       .finally(() => {
         this.running = undefined
       })
     return this.running
   }
 
-  private async cycle(signal: AbortSignal): Promise<CycleResult> {
-    signal.throwIfAborted()
+  private async cycle(
+    signal: AbortSignal,
+    checkLease?: () => void,
+  ): Promise<CycleResult> {
+    const check = () => {
+      signal.throwIfAborted()
+      checkLease?.()
+    }
+    check()
     const batch = await this.local.pending(this.clock(), batchSize)
     for (const item of batch) {
-      signal.throwIfAborted()
+      check()
       const { attempts, retryAt, ...mutation } = item
       // The retry deadline is local metadata and is never sent to the provider.
       if (retryAt > this.clock()) continue
@@ -60,7 +68,7 @@ export class SyncEngine {
         mutation satisfies Mutation,
         signal,
       )
-      signal.throwIfAborted()
+      check()
       switch (answer.kind) {
         case 'accepted':
           await this.local.confirm(item.operationId, answer.revision)
@@ -88,13 +96,14 @@ export class SyncEngine {
         }
       }
     }
-    signal.throwIfAborted()
+    check()
     const checkpoint = await this.local.checkpoint()
+    check()
     const page = await this.remote.changes(checkpoint, batchSize, signal)
-    signal.throwIfAborted()
+    check()
     if (page.hasMore && (!page.cursor || page.cursor === checkpoint))
       throw new Error('Remote change cursor did not advance')
-    await this.local.applyPage(page)
+    await this.local.applyPage(page, checkpoint)
     return {
       kind: 'ready',
       hasMore: page.hasMore || batch.length === batchSize,

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
-import { useAccount } from '../../app/account-context'
+import { useAccount, useGuestAccess } from '../../app/account-context'
 import { paths } from '../../app/routes'
 import { PageHeader } from '../../components/shared/PageHeader'
 import { Card } from '../../components/ui/Card'
@@ -10,21 +10,33 @@ import {
   authIssue,
   passwordIssue,
   passwordMinimum,
+  reportAuthFailure,
   safeNextPath,
   validEmail,
 } from '../../services/supabase/auth-validation'
+import { authRedirectOptions } from '../../services/supabase/auth-redirect'
 import { supabase, supabaseProject } from '../../services/supabase/client'
 import { startGoogle } from '../../services/supabase/google-auth'
 import {
-  clearRecoveryGrant,
-  EmailCallback,
+  signupMarkerKey,
+  signupProof,
+} from '../../services/supabase/account-entry'
+import { createRecordId } from '../../utils/record-id'
+import {
+  classifiedSignup,
+  confirmSignupSession,
+  nextEmailAttempt,
+  readPendingEmail,
   recoveryAllowed,
-} from './EmailCallback'
+  recoveryDeadline,
+  requestEmailCode,
+  saveRecoveredPassword,
+  writePendingEmail,
+} from '../../services/supabase/email-otp'
+import type { PendingEmail } from '../../services/supabase/email-otp'
+import { EmailCallback } from './EmailCallback'
+import { EmailCodeForm } from './EmailCodeForm'
 import { PasswordField } from './PasswordField'
-
-function emailRedirect() {
-  return new URL(paths.callback, window.location.origin).href
-}
 
 function AuthForm({
   mode,
@@ -39,14 +51,88 @@ function AuthForm({
   const working = useRef(false)
   const [pending, setPending] = useState(false)
   const [googlePending, setGooglePending] = useState(false)
-  const [email, setEmail] = useState('')
+  const otpMode = mode === 'register' || mode === 'forgot' ? mode : undefined
+  const [verification, setVerification] = useState(() => {
+    try {
+      return otpMode && supabaseProject
+        ? readPendingEmail(window.sessionStorage, supabaseProject, otpMode)
+        : null
+    } catch {
+      return null
+    }
+  })
+  const [email, setEmail] = useState(verification?.email ?? '')
+  const [confirmed, setConfirmed] = useState<{
+    id: string
+    offerGuestImport: boolean
+  }>()
+  const [recoveryExpired, setRecoveryExpired] = useState(false)
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
   const reset = mode === 'reset'
   const login = mode === 'login'
   const password = mode !== 'forgot'
   const newPassword = mode === 'register' || reset
-  const eligible = account.kind === 'verified' && recoveryAllowed(account.id)
+  const owner = account.kind === 'verified' ? account.id : undefined
+  const eligible =
+    !recoveryExpired && owner !== undefined && recoveryAllowed(owner)
+
+  useEffect(() => {
+    const expiresAt = reset ? recoveryDeadline(owner) : undefined
+    if (expiresAt === undefined) return
+    const check = () => {
+      if (Date.now() >= expiresAt) setRecoveryExpired(true)
+    }
+    const timer = window.setTimeout(check, Math.max(0, expiresAt - Date.now()))
+    window.addEventListener('pageshow', check)
+    document.addEventListener('visibilitychange', check)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('pageshow', check)
+      document.removeEventListener('visibilitychange', check)
+    }
+  }, [reset, owner])
+
+  function updateVerification(value: PendingEmail | null) {
+    if (!otpMode || !supabaseProject) return
+    setVerification(value)
+    try {
+      writePendingEmail(window.sessionStorage, supabaseProject, otpMode, value)
+    } catch {
+      // Keep the mounted form usable if access to sessionStorage is denied.
+    }
+  }
+
+  function completeVerification(id: string, offerGuestImport = false) {
+    updateVerification(null)
+    if (mode === 'forgot') void navigate(paths.reset, { replace: true })
+    else setConfirmed({ id, offerGuestImport })
+  }
+
+  function continueUnconfirmed() {
+    const address = email.trim()
+    if (!validEmail(address)) {
+      setError('auth.emailInvalid')
+      return
+    }
+    const value = nextEmailAttempt(address, 0)
+    if (mode === 'register') {
+      setError('')
+      updateVerification(value)
+    } else if (supabaseProject) {
+      try {
+        writePendingEmail(
+          window.sessionStorage,
+          supabaseProject,
+          'register',
+          value,
+        )
+      } catch {
+        // The registration form still offers manual code entry.
+      }
+      void navigate(paths.register + search)
+    }
+  }
 
   useEffect(() => {
     if (!googlePending) return
@@ -73,7 +159,7 @@ function AuthForm({
         const url = await startGoogle(
           supabase.auth,
           supabaseProject,
-          emailRedirect(),
+          authRedirectOptions(window.location.origin).redirect.redirectTo,
           next,
           window.sessionStorage,
         )
@@ -81,9 +167,10 @@ function AuthForm({
         return
       }
     } catch (issue) {
+      const message = authIssue(issue)
       setError(
-        authIssue(issue) === 'auth.network'
-          ? 'auth.network'
+        message === 'auth.network' || message === 'auth.invalidOrigin'
+          ? message
           : 'auth.googleFailed',
       )
     }
@@ -91,7 +178,7 @@ function AuthForm({
     setGooglePending(false)
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>, resend: boolean) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!supabase || working.current) return
     const form = event.currentTarget
@@ -102,15 +189,13 @@ function AuthForm({
     const validation =
       !reset && !validEmail(address)
         ? 'auth.emailInvalid'
-        : resend
-          ? null
-          : reset && !eligible
-            ? 'auth.linkInvalid'
-            : newPassword
-              ? passwordIssue(value, confirmation)
-              : login && !value
-                ? 'auth.passwordRequired'
-                : null
+        : reset && !eligible
+          ? 'auth.recoveryExpired'
+          : newPassword
+            ? passwordIssue(value, confirmation)
+            : login && !value
+              ? 'auth.passwordRequired'
+              : null
     setStatus('')
     setError(validation ?? '')
     if (validation) return
@@ -118,15 +203,7 @@ function AuthForm({
     setPending(true)
     const auth = supabase.auth
     try {
-      if (resend) {
-        const { error } = await auth.resend({
-          type: 'signup',
-          email: address,
-          options: { emailRedirectTo: emailRedirect() },
-        })
-        if (error) throw error
-        setStatus('auth.confirmationSent')
-      } else if (login) {
+      if (login) {
         const { error } = await auth.signInWithPassword({
           email: address,
           password: value,
@@ -134,44 +211,95 @@ function AuthForm({
         if (error) throw error
         await navigate(next, { replace: true })
       } else if (mode === 'register') {
-        const { data, error } = await auth.signUp({
+        const marker = createRecordId()
+        const response = await auth.signUp({
           email: address,
           password: value,
-          options: { emailRedirectTo: emailRedirect() },
+          options: {
+            ...authRedirectOptions(window.location.origin).email,
+            data: { [signupMarkerKey]: marker },
+          },
         })
-        if (error) throw error
-        if (data.session) await navigate(next, { replace: true })
-        else setStatus('auth.confirmationSent')
+        const result = classifiedSignup(response)
+        if (result.kind === 'pending')
+          updateVerification({
+            ...nextEmailAttempt(address),
+            signup: signupProof(response.data.user, marker),
+          })
+        else
+          completeVerification(
+            await confirmSignupSession(auth, result.session, result.userId),
+          )
       } else if (mode === 'forgot') {
-        const { error } = await auth.resetPasswordForEmail(address, {
-          redirectTo: emailRedirect(),
-        })
-        if (error) throw error
-        setStatus('auth.recoverySent')
+        await requestEmailCode(auth, mode, address, window.location.origin)
+        updateVerification(nextEmailAttempt(address))
       } else {
-        // Check the verified recovery identity again immediately before updating.
-        const {
-          data: { user },
-          error: check,
-        } = await auth.getUser()
-        if (check) throw check
-        if (!user || !recoveryAllowed(user.id)) {
-          setError('auth.linkInvalid')
-          return
-        }
-        const { error } = await auth.updateUser({ password: value })
-        if (error) throw error
-        clearRecoveryGrant()
+        await saveRecoveredPassword(auth, value)
         setStatus('auth.passwordUpdated')
       }
       if (password) form.reset()
     } catch (issue) {
-      setError(authIssue(issue))
+      reportAuthFailure(mode, issue)
+      setError(
+        authIssue(
+          issue,
+          mode === 'register'
+            ? 'register'
+            : mode === 'forgot'
+              ? 'send'
+              : undefined,
+        ),
+      )
     } finally {
       working.current = false
       setPending(false)
     }
   }
+
+  if (confirmed)
+    return (
+      <div className="data-form">
+        {account.kind === 'verified' && account.id === confirmed.id ? (
+          <>
+            <p role="status">{t('auth.verified')}</p>
+            <Link
+              to={next}
+              replace
+              className="action"
+              state={
+                confirmed.offerGuestImport
+                  ? { newEmailSignup: confirmed.id }
+                  : undefined
+              }
+            >
+              {t('auth.openApp')}
+            </Link>
+          </>
+        ) : account.kind === 'loading' ? (
+          <p role="status">{t('auth.checkingSession')}</p>
+        ) : (
+          <>
+            <p role="alert" className="form-error">
+              {t('auth.sessionUnverified')}
+            </p>
+            <Link to={paths.login + search} className="action">
+              {t('auth.login')}
+            </Link>
+          </>
+        )}
+      </div>
+    )
+
+  if (otpMode && verification)
+    return (
+      <EmailCodeForm
+        mode={otpMode}
+        pending={verification}
+        onPending={updateVerification}
+        onVerified={completeVerification}
+        onChangeEmail={() => updateVerification(null)}
+      />
+    )
 
   if (status === 'auth.passwordUpdated')
     return (
@@ -186,11 +314,11 @@ function AuthForm({
     return (
       <div className="data-form">
         {account.kind === 'loading' ? (
-          <p role="status">{t('auth.checkingLink')}</p>
+          <p role="status">{t('auth.checkingSession')}</p>
         ) : (
           <>
             <p role="alert" className="form-error">
-              {t('auth.linkInvalid')}
+              {t('auth.recoveryExpired')}
             </p>
             <Link className="action action-secondary" to={paths.forgot}>
               {t('auth.forgot')}
@@ -203,10 +331,7 @@ function AuthForm({
     <form
       className="data-form"
       noValidate
-      onSubmit={(event) => {
-        const intent = (event.nativeEvent as SubmitEvent).submitter
-        void submit(event, intent?.getAttribute('value') === 'resend')
-      }}
+      onSubmit={(event) => void submit(event)}
     >
       <fieldset
         disabled={pending || googlePending}
@@ -228,13 +353,15 @@ function AuthForm({
             />
           </label>
         )}
-        {password && <PasswordField existing={login} />}
+        {password && <PasswordField existing={login} newPassword={reset} />}
         {newPassword && (
           <>
             <PasswordField name="confirmation" confirmation />
-            <p className="field-hint">
-              {t('auth.weakPassword', { count: passwordMinimum })}
-            </p>
+            {passwordMinimum !== undefined && (
+              <p className="field-hint">
+                {t('auth.weakPassword', { count: passwordMinimum })}
+              </p>
+            )}
           </>
         )}
         {error && (
@@ -245,15 +372,24 @@ function AuthForm({
         {status && <p role="status">{t(status)}</p>}
         <div className="form-actions">
           <button className="action" type="submit">
-            {t(pending ? 'common.saving' : `auth.${mode}`)}
+            {t(
+              pending
+                ? 'common.saving'
+                : mode === 'forgot'
+                  ? 'auth.requestRecovery'
+                  : mode === 'reset'
+                    ? 'auth.savePassword'
+                    : `auth.${mode}`,
+            )}
           </button>
-          {(mode === 'register' || error === 'auth.verificationRequired') && (
+          {(mode === 'register' ||
+            (login && error === 'auth.verificationRequired')) && (
             <button
               className="action action-secondary"
-              type="submit"
-              value="resend"
+              type="button"
+              onClick={continueUnconfirmed}
             >
-              {t('auth.resend')}
+              {t('auth.haveCode')}
             </button>
           )}
         </div>
@@ -281,7 +417,9 @@ function AuthForm({
         ) : (
           !reset && (
             <Link to={paths.login + search} className="text-link">
-              {t('auth.login')}
+              {t(
+                mode === 'register' ? 'auth.alreadyHaveAccount' : 'auth.login',
+              )}
             </Link>
           )
         )}
@@ -293,6 +431,7 @@ function AuthForm({
 export function Component() {
   const { t } = useLocale()
   const account = useAccount()
+  const enterGuest = useGuestAccess()
   const { pathname } = useLocation()
   const mode =
     pathname === paths.register
@@ -326,13 +465,20 @@ export function Component() {
         ) : (
           <AuthForm key={mode} mode={mode} />
         )}
-        {mode !== 'reset' && (
-          <div className="form-actions">
-            <Link to={paths.home} className="text-link">
-              {t('id' in account ? 'auth.openApp' : 'auth.guestContinue')}
-            </Link>
-          </div>
-        )}
+        {mode !== 'reset' &&
+          !(mode === 'register' && account.kind === 'verified') && (
+            <div className="form-actions">
+              <Link
+                to={paths.home}
+                className="text-link"
+                onClick={() => {
+                  if (!('id' in account)) enterGuest()
+                }}
+              >
+                {t('id' in account ? 'auth.openApp' : 'auth.guestContinue')}
+              </Link>
+            </div>
+          )}
       </Card>
     </main>
   )

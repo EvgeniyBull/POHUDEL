@@ -480,11 +480,25 @@ export function shoppingFields(
   item: ShoppingItem,
   listKey: string,
 ): CloudCreate<'shopping_items'> {
-  return { ...ingredientFields(item), list_key: listKey, checked: item.checked }
+  assertIngredient({ ...item, amount: 1 })
+  if (
+    !Number.isFinite(item.amount) ||
+    item.amount <= 0 ||
+    item.amount >= 1_000_000_000
+  )
+    throw new CloudError('validation')
+  return {
+    name: item.name,
+    amount: item.amount,
+    unit: item.unit,
+    list_key: listKey,
+    checked: item.checked,
+  }
 }
 
 export function readShopping(row: CloudRow<'shopping_items'>): ShoppingItem {
   const result = ingredient(row)
-  assertIngredient(result)
+  assertIngredient({ ...result, amount: 1 })
+  if (result.amount <= 0 || result.amount >= 1_000_000_000) invalid()
   return { ...result, id: row.id, checked: row.checked }
 }

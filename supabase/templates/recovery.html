@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>POHUDEL · Восстановление пароля</title>
+  </head>
+  <body
+    style="
+      margin: 0;
+      padding: 24px 12px;
+      background-color: #101210;
+      color: #f5f7f2;
+      font:
+        16px/1.55 Arial,
+        sans-serif;
+    "
+  >
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+      <tr>
+        <td align="center">
+          <div
+            style="
+              max-width: 480px;
+              margin: auto;
+              padding: 24px;
+              background-color: #202420;
+              text-align: left;
+              border-radius: 16px;
+            "
+          >
+            <p
+              style="
+                margin: 0;
+                color: #a3e635;
+                font-weight: 700;
+                letter-spacing: 0.14em;
+              "
+            >
+              POHUDEL
+            </p>
+            <h1 style="margin: 16px 0 8px; font-size: 24px">
+              Восстановление пароля
+            </h1>
+            <p style="margin: 0 0 12px">
+              Введите этот код в POHUDEL, затем задайте новый пароль.
+            </p>
+            <p
+              style="
+                margin: 12px 0;
+                padding: 12px;
+                background-color: #181b18;
+                color: #a3e635;
+                font: bold 28px/1.35 monospace;
+                text-align: center;
+              "
+            >
+              {{ .Token }}
+            </p>
+            <p>
+              Срок действия кода ограничен. Если срок истёк, запросите новый код
+              в POHUDEL. Если вы не делали запрос, проигнорируйте письмо. Никому
+              не сообщайте код.
+            </p>
+            <div lang="en" style="border-top: 1px solid #303630">
+              <h2 style="margin: 16px 0 8px; font-size: 20px">
+                Reset your password
+              </h2>
+              <p>Enter this code in POHUDEL, then choose a new password.</p>
+              <p>
+                The code expires. If it has expired, request a new code in
+                POHUDEL. If you did not make this request, ignore this email. Do
+                not share the code.
+              </p>
+            </div>
+          </div>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

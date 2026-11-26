@@ -360,6 +360,15 @@ button:not(:disabled) {
   @apply mr-auto text-sm text-muted;
 }
 
+.offline-status {
+  margin: 0;
+  padding: max(0.5rem, env(safe-area-inset-top)) var(--page-gutter) 0.5rem;
+  text-align: center;
+  background: var(--color-surface);
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}
+
 @media (min-width: 45rem) {
   .nutrition-grid {
     grid-template-columns: minmax(0, 1.13fr) minmax(0, 1fr);
@@ -488,6 +497,31 @@ button:not(:disabled) {
 }
 .form-field input {
   @apply min-h-12 w-full min-w-0 rounded-control border border-line bg-surface px-3 text-base font-semibold text-ink;
+}
+.guest-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 0.5rem 1rem;
+  margin: 0;
+}
+.guest-summary > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+.guest-summary dd {
+  margin: 0;
+  color: var(--color-accent);
+  font-weight: 700;
+}
+.email-code {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.2em;
+  font-size: 1.25rem;
+}
+.email-code-hint {
+  overflow-wrap: anywhere;
 }
 .auth-password {
   @apply grid grid-cols-[minmax(0,1fr)_auto] gap-2;
@@ -1138,13 +1172,51 @@ button:not(:disabled) {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.check-tile input[type='checkbox'],
-.shopping-check input[type='checkbox'] {
+.checkbox {
+  -webkit-appearance: none;
+  appearance: none;
+  display: inline-grid;
+  place-items: center;
   width: 1.125rem;
   min-height: 1.125rem;
+  height: 1.125rem;
   margin: 0;
   flex: none;
-  accent-color: var(--color-accent);
+  cursor: inherit;
+  border: 1px solid var(--color-line);
+  border-radius: 0.3125rem;
+  background-color: var(--color-canvas);
+}
+.checkbox:checked {
+  border-color: var(--color-accent);
+  background-color: var(--color-accent);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='m3.5 8 3 3 6-6' stroke='%23101210' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-position: center;
+  background-size: 100% 100%;
+}
+@media (hover: hover) {
+  label:hover > .checkbox:not(:disabled),
+  .checkbox:hover:not(:disabled) {
+    border-color: var(--color-accent);
+  }
+}
+.checkbox:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+}
+.checkbox:active:not(:disabled) {
+  filter: brightness(0.85);
+}
+.checkbox:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+@media (forced-colors: active) {
+  .checkbox,
+  .checkbox:checked {
+    appearance: auto;
+    background: none;
+  }
 }
 .shopping-items {
   @apply grid divide-y divide-line;

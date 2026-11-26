@@ -7,21 +7,12 @@ import {
   readEmailLink,
 } from '../../services/supabase/auth-validation'
 import { supabase } from '../../services/supabase/client'
+import { grantPasswordRecovery } from '../../services/supabase/email-otp'
 import {
   readOAuthReturn,
   redeemAuthCode,
   takeGoogleReturn,
 } from '../../services/supabase/google-auth'
-
-let recoveryGrant: { id: string; until: number } | undefined
-
-export function recoveryAllowed(id: string) {
-  return recoveryGrant?.id === id && recoveryGrant.until > Date.now()
-}
-
-export function clearRecoveryGrant() {
-  recoveryGrant = undefined
-}
 
 type CallbackResult =
   | { kind: 'google'; next: string }
@@ -116,8 +107,16 @@ async function issue(): Promise<CallbackResult> {
     }
     const result = await redeemAuthCode(supabase.auth, oauth)
     if (result.kind === 'recovery') {
-      recoveryGrant = { id: result.userId, until: Date.now() + 15 * 60_000 }
-      return { kind: 'recovery' }
+      try {
+        const { data, error } = await supabase.auth.getSession()
+        return !error &&
+          data.session &&
+          grantPasswordRecovery(data.session, result.userId)
+          ? { kind: 'recovery' }
+          : { kind: 'link' }
+      } catch (error) {
+        return { kind: isTransientAuthIssue(error) ? 'network' : 'link' }
+      }
     }
     if (result.kind === 'signedIn')
       return next ? { kind: 'google', next } : { kind: 'verified' }
@@ -138,8 +137,9 @@ async function issue(): Promise<CallbackResult> {
     if (!data.session || !data.user || data.user.is_anonymous)
       return { kind: 'link' }
     if (details.kind === 'recovery') {
-      recoveryGrant = { id: data.user.id, until: Date.now() + 15 * 60_000 }
-      return { kind: 'recovery' }
+      return grantPasswordRecovery(data.session, data.user.id)
+        ? { kind: 'recovery' }
+        : { kind: 'link' }
     }
     return { kind: 'verified' }
   } catch (error) {

@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Navigate, Outlet, useLocation } from 'react-router'
+import { Navigate, Outlet, useLocation, useNavigate } from 'react-router'
 import { StorageError } from '../components/shared/StorageError'
 import { Skeleton } from '../components/ui/Skeleton'
 import { Card } from '../components/ui/Card'
 import { useStoredData } from '../hooks/useStoredData'
 import { useLocale } from '../i18n/useLocale'
 import { supabase } from '../services/supabase/client'
-import { readCloudProfile } from '../services/supabase/cloud-profile'
 import { useNutritionRepository } from './nutrition-context'
 import { useAccount } from './account-context'
 import { AccountLoading } from './AccountGate'
 import { ProfileContext } from './profile-context'
 import { paths } from './routes'
+import { useDiarySync } from './diary-sync-context'
+import { GuestImportPrompt } from '../features/auth/GuestImportPrompt'
+import { guestOfferOnEntry } from '../services/supabase/account-entry'
 
 export function ProfileGate() {
   const account = useAccount()
@@ -20,20 +22,42 @@ export function ProfileGate() {
 }
 
 function ScopedProfile() {
-  const { pathname } = useLocation()
+  const location = useLocation()
+  const { pathname } = location
+  const navigate = useNavigate()
   const { t } = useLocale()
   const account = useAccount()
   const repository = useNutritionRepository()
-  const getSettings = useCallback(() => repository.getSettings(), [repository])
-  const { result, retry } = useStoredData(getSettings)
+  const sync = useDiarySync()
+  const getSetup = useCallback(() => repository.getProfileSetup(), [repository])
+  const { result, retry } = useStoredData(getSetup)
   const [localOnly, setLocalOnly] = useState(false)
   const [check, setCheck] = useState({
     attempt: 0,
     state: 'waiting' as 'waiting' | 'empty' | 'restored' | 'error',
   })
   const owner = account.kind === 'verified' ? account.id : undefined
-  const needsProfile = result.kind === 'ready' && !result.value && !localOnly
+  const offerGuest = guestOfferOnEntry(location.state, owner)
+  const clearGuestOffer = useCallback(() => {
+    void navigate(
+      { pathname, search: location.search, hash: location.hash },
+      { replace: true, state: null },
+    )
+  }, [navigate, pathname, location.search, location.hash])
+  const needsProfile =
+    result.kind === 'ready' && !result.value.settings && !localOnly
   const { attempt } = check
+
+  useEffect(() => {
+    if (
+      offerGuest &&
+      sync?.snapshot &&
+      (sync.snapshot.guestDeferred ||
+        sync.snapshot.guestImport ||
+        sync.guestCount === 0)
+    )
+      clearGuestOffer()
+  }, [offerGuest, sync?.snapshot, sync?.guestCount, clearGuestOffer])
 
   useEffect(() => {
     if (!owner || !needsProfile || !supabase) return
@@ -46,10 +70,15 @@ function ScopedProfile() {
     }, 8000)
     void (async () => {
       try {
-        const settings = await readCloudProfile(
-          client,
-          owner,
-          controller.signal,
+        const [{ openCloudRepository }, { mapSettings }] = await Promise.all([
+          import('../services/supabase/cloud-repository'),
+          import('../services/supabase/cloud-transactions'),
+        ])
+        controller.signal.throwIfAborted()
+        const remote = await openCloudRepository(client, owner)
+        controller.signal.throwIfAborted()
+        const settings = mapSettings(
+          await remote.readSettings(controller.signal),
         )
         if (!active || controller.signal.aborted) return
         if (settings) await repository.restoreSettings(settings)
@@ -81,7 +110,30 @@ function ScopedProfile() {
       </main>
     )
 
-  const settings = result.value
+  const { settings, needsSetup } = result.value
+  if (
+    offerGuest &&
+    sync?.snapshot &&
+    !localOnly &&
+    !sync.snapshot.guestDeferred &&
+    !sync.snapshot.guestImport &&
+    ((sync.guestCount ?? 0) > 0 || sync.guestReadError)
+  )
+    return <GuestImportPrompt sync={sync} onContinue={clearGuestOffer} />
+
+  // Finish the read-only guest check before starting the new account wizard.
+  if (
+    offerGuest &&
+    sync &&
+    !localOnly &&
+    !sync.snapshot?.guestDeferred &&
+    !sync.snapshot?.guestImport &&
+    (sync.guestSummary === undefined || sync.snapshot === undefined) &&
+    !sync.guestReadError &&
+    sync.mode !== 'error'
+  )
+    return <AccountLoading />
+
   if (
     needsProfile &&
     owner &&
@@ -121,9 +173,9 @@ function ScopedProfile() {
     )
   const onboarding =
     pathname.toLowerCase().replace(/\/+$/, '') === paths.onboarding
-  if (!settings && !onboarding)
+  if (needsSetup && !onboarding)
     return <Navigate to={paths.onboarding} replace />
-  if (settings && onboarding) return <Navigate to={paths.home} replace />
+  if (!needsSetup && onboarding) return <Navigate to={paths.home} replace />
 
   return (
     <ProfileContext.Provider value={settings}>

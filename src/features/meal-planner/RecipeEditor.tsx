@@ -13,6 +13,7 @@ import type { Nutrients } from '../../types/nutrition'
 import { difficulties } from '../../types/planner'
 import type { Ingredient, Recipe } from '../../types/planner'
 import { parseDecimal } from '../../utils/decimal'
+import { createRecordId } from '../../utils/record-id'
 import { RecipePhoto } from './RecipePhoto'
 import { photoSource, readRecipePhoto, recipePhoto } from './recipe-photo'
 import {
@@ -47,12 +48,12 @@ export function RecipeEditor({
   >(
     () =>
       recipe?.ingredients.map((ingredient) => ({
-        id: crypto.randomUUID(),
+        id: createRecordId(),
         ingredient,
-      })) ?? [{ id: crypto.randomUUID() }],
+      })) ?? [{ id: createRecordId() }],
   )
   const { planner } = useNutritionRepository()
-  const { run, pending, message } = usePlannerAction()
+  const { run, pending, message } = usePlannerAction('recipe.save')
 
   return (
     <Card className="form-card recipe-editor">
@@ -299,10 +300,7 @@ export function RecipeEditor({
                 type="button"
                 disabled={ingredients.length >= 50}
                 onClick={() =>
-                  setIngredients((rows) => [
-                    ...rows,
-                    { id: crypto.randomUUID() },
-                  ])
+                  setIngredients((rows) => [...rows, { id: createRecordId() }])
                 }
               >
                 {t('planning.addIngredient')}

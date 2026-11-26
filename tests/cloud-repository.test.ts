@@ -19,6 +19,7 @@ import {
   mapSettings,
 } from '../src/services/supabase/cloud-transactions.ts'
 import { isCloudRow } from '../src/services/supabase/cloud-rows.ts'
+import { cloudDiary } from '../src/services/supabase/diary-sync-cloud.ts'
 import type { Database } from '../src/services/supabase/database.types.ts'
 
 const owner = '00000000-0000-4000-8000-0000000000a1'
@@ -36,6 +37,78 @@ const weight = {
   revision: '1',
 }
 const diaryId = '10000000-0000-4000-8000-000000000001'
+
+test('diary upload reconciles an already committed stable ID and reports differing snapshots', async () => {
+  const entry = {
+    id: diaryId,
+    day: weight.day,
+    slot: 'breakfast' as const,
+    portionGrams: 100,
+    food: {
+      id: 'fixture',
+      name: 'Oats',
+      source: 'custom' as const,
+      per100g: {
+        calories: 100,
+        proteinGrams: 3,
+        fatGrams: 4,
+        carbohydrateGrams: 9,
+      },
+    },
+  }
+  let portion = 100
+  const api = await openCloudRepository(
+    client((rpc, body) => {
+      assert.equal(body.expected_owner, owner)
+      if (rpc.endsWith('_write')) {
+        return Response.json(
+          { code: '23505', message: 'existing identifier' },
+          { status: 409 },
+        )
+      }
+      assert.deepEqual(body.lookup, { id: entry.id })
+      return Response.json([
+        {
+          ...weight,
+          ...diaryFields(entry),
+          id: diaryId,
+          portion_grams: portion,
+          change_seq: '3',
+          revision: '2',
+        },
+      ])
+    }),
+    owner,
+  )
+  const transport = cloudDiary(
+    { project: 'https://example.test', userId: owner },
+    api,
+  )
+  const mutation = {
+    entity: 'diary' as const,
+    kind: 'upsert' as const,
+    id: entry.id,
+    value: entry,
+    operationId: 'fixture',
+    createdAt: 0,
+    baseRevision: null,
+  }
+  const signal = new AbortController().signal
+  assert.deepEqual(await transport.apply(mutation, signal), {
+    kind: 'accepted',
+    revision: '2',
+  })
+  portion = 200
+  const conflict = await transport.apply(mutation, signal)
+  assert.equal(conflict.kind, 'conflict')
+  if (
+    conflict.kind === 'conflict' &&
+    conflict.remote.entity === 'diary' &&
+    conflict.remote.kind === 'upsert'
+  ) {
+    assert.equal(conflict.remote.value.portionGrams, 200)
+  } else assert.fail('Expected the cloud diary snapshot')
+})
 
 type Handler = (
   rpc: string,

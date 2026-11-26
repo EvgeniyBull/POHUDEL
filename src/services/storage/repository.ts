@@ -34,6 +34,10 @@ export interface NutritionRepository {
     shopping: ShoppingItem[]
   }>
   getSettings(): Promise<ProfileSettings | undefined>
+  getProfileSetup(): Promise<{
+    settings: ProfileSettings | undefined
+    needsSetup: boolean
+  }>
   restoreSettings(settings: ProfileSettings): Promise<boolean>
   saveProfile(
     profile: UserProfile,

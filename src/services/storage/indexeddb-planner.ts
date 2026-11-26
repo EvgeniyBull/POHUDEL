@@ -15,6 +15,7 @@ import type {
   ShoppingItem,
 } from '../../types/planner.ts'
 import { DomainError } from '../../utils/DomainError.ts'
+import { createRecordId } from '../../utils/record-id.ts'
 import { assertDiaryDay, shiftDay } from '../../utils/local-date.ts'
 import { assertPortion, isMealSlot } from '../nutrition/food.ts'
 import {
@@ -31,6 +32,8 @@ import {
 } from '../planner/planning.ts'
 import { mergeShopping } from '../planner/shopping.ts'
 import type { PlannerRepository } from './planner-repository.ts'
+import type { DiaryJournal } from './diary-journal.ts'
+import { sameSyncValue } from '../supabase/settings-sync-version.ts'
 
 type Preferences = PlannerPreferences & { id: 'local' }
 type FoodRow = Food & { signature?: string }
@@ -54,9 +57,11 @@ export class IndexedDbPlannerRepository implements PlannerRepository {
   private readonly shopping: Table<ShoppingItem, string>
   private readonly diary: Table<DiaryEntry, string>
   private readonly foods: Table<FoodRow, string>
+  private readonly diaryJournal?: DiaryJournal
 
-  constructor(db: Dexie) {
+  constructor(db: Dexie, diaryJournal?: DiaryJournal) {
     this.db = db
+    this.diaryJournal = diaryJournal
     this.recipes = db.table('recipes')
     this.plan = db.table('mealPlan')
     this.preferences = db.table('plannerSettings')
@@ -69,35 +74,95 @@ export class IndexedDbPlannerRepository implements PlannerRepository {
     return this.recipes.toArray()
   }
 
+  private get syncStores() {
+    return this.diaryJournal?.stores ?? []
+  }
+
+  private recordRecipe(id: string, value?: Recipe) {
+    return this.diaryJournal?.recordChange(
+      value
+        ? { entity: 'recipe', id: 'recipe:' + id, kind: 'upsert', value }
+        : { entity: 'recipe', id: 'recipe:' + id, kind: 'delete' },
+    )
+  }
+
+  private recordMeal(id: string, value?: PlanEntry) {
+    return this.diaryJournal?.recordChange(
+      value
+        ? {
+            entity: 'plannedMeal',
+            id: 'plannedMeal:' + id,
+            kind: 'upsert',
+            value,
+          }
+        : { entity: 'plannedMeal', id: 'plannedMeal:' + id, kind: 'delete' },
+    )
+  }
+
+  private recordShopping(id: string, value?: ShoppingItem) {
+    return this.diaryJournal?.recordChange(
+      value
+        ? {
+            entity: 'shoppingItem',
+            id: 'shoppingItem:' + id,
+            kind: 'upsert',
+            value,
+          }
+        : { entity: 'shoppingItem', id: 'shoppingItem:' + id, kind: 'delete' },
+    )
+  }
+
   async saveRecipe(input: RecipeInput, id?: string) {
     assertRecipe(input)
-    return this.db.transaction('rw', this.recipes, async () => {
-      const previous = id ? await this.recipes.get(id) : undefined
-      if (id && previous?.origin !== 'custom') throw recipeMissing()
-      const now = Date.now()
-      const key = id ?? crypto.randomUUID()
-      await this.recipes.put({
-        ...input,
-        id: key,
-        origin: 'custom',
-        favorite: previous?.favorite ?? false,
-        createdAt: previous?.createdAt ?? now,
-        updatedAt: Math.max(now, (previous?.updatedAt ?? -1) + 1),
-      })
-      return key
-    })
+    return this.db.transaction(
+      'rw',
+      [this.recipes, ...this.syncStores],
+      async () => {
+        const previous = id ? await this.recipes.get(id) : undefined
+        if (id && previous?.origin !== 'custom') throw recipeMissing()
+        const now = Date.now()
+        const key = id ?? createRecordId()
+        const value: Recipe = {
+          ...input,
+          id: key,
+          origin: 'custom',
+          favorite: previous?.favorite ?? false,
+          createdAt: previous?.createdAt ?? now,
+          updatedAt: Math.max(now, (previous?.updatedAt ?? -1) + 1),
+        }
+        await this.recipes.put(value)
+        await this.recordRecipe(key, value)
+        return key
+      },
+    )
   }
 
   async deleteRecipe(id: string) {
-    await this.db.transaction('rw', this.recipes, async () => {
-      const recipe = await this.recipes.get(id)
-      if (recipe?.origin !== 'custom') throw recipeMissing()
-      await this.recipes.delete(id)
-    })
+    await this.db.transaction(
+      'rw',
+      [this.recipes, ...this.syncStores],
+      async () => {
+        const recipe = await this.recipes.get(id)
+        if (recipe?.origin !== 'custom') throw recipeMissing()
+        await this.recipes.delete(id)
+        await this.recordRecipe(id)
+      },
+    )
   }
 
   async setRecipeFavorite(id: string, favorite: boolean) {
-    if (!(await this.recipes.update(id, { favorite }))) throw recipeMissing()
+    await this.db.transaction(
+      'rw',
+      [this.recipes, ...this.syncStores],
+      async () => {
+        const previous = await this.recipes.get(id)
+        if (!previous) throw recipeMissing()
+        if (previous.favorite === favorite) return
+        const value = { ...previous, favorite }
+        await this.recipes.put(value)
+        await this.recordRecipe(id, value)
+      },
+    )
   }
 
   async getPreferences() {
@@ -109,7 +174,19 @@ export class IndexedDbPlannerRepository implements PlannerRepository {
 
   async savePreferences(preferences: PlannerPreferences) {
     assertPreferences(preferences)
-    await this.preferences.put({ ...preferences, id: 'local' })
+    await this.db.transaction(
+      'rw',
+      [this.preferences, ...this.syncStores],
+      async () => {
+        await this.preferences.put({ ...preferences, id: 'local' })
+        await this.diaryJournal?.recordChange({
+          entity: 'plannerPreferences',
+          id: 'plannerPreferences:local',
+          kind: 'upsert',
+          value: preferences,
+        })
+      },
+    )
   }
 
   private range(from: string, to: string) {
@@ -147,7 +224,7 @@ export class IndexedDbPlannerRepository implements PlannerRepository {
     assertServings(servings)
     await this.db.transaction(
       'rw',
-      [this.recipes, this.plan, this.diary],
+      [this.recipes, this.plan, this.diary, ...this.syncStores],
       async () => {
         const recipe = await this.recipes.get(recipeId)
         if (!recipe) throw recipeMissing()
@@ -163,31 +240,68 @@ export class IndexedDbPlannerRepository implements PlannerRepository {
           )
         }
         const logged = id && (await this.loggedIds([id])).has(id)
-        if (logged && id) await this.plan.delete(id)
-        await this.plan.put({
-          id: logged ? crypto.randomUUID() : (id ?? crypto.randomUUID()),
+        if (logged && id) {
+          await this.plan.delete(id)
+          await this.recordMeal(id)
+        }
+        const value = {
+          id: logged ? createRecordId() : (id ?? createRecordId()),
           day,
           slot,
           recipe,
           servings,
           locked: previous?.locked ?? false,
-        })
+        }
+        await this.plan.put(value)
+        await this.recordMeal(value.id, value)
       },
     )
   }
 
   async setLocked(id: string, locked: boolean) {
-    if (!(await this.plan.update(id, { locked })))
-      throw new DomainError('planning.planMissing', 'The planned meal changed.')
+    await this.db.transaction(
+      'rw',
+      [this.plan, ...this.syncStores],
+      async () => {
+        const previous = await this.plan.get(id)
+        if (!previous)
+          throw new DomainError(
+            'planning.planMissing',
+            'The planned meal changed.',
+          )
+        if (previous.locked === locked) return
+        const value = { ...previous, locked }
+        await this.plan.put(value)
+        await this.recordMeal(id, value)
+      },
+    )
   }
 
   async removePlannedMeal(id: string) {
-    await this.plan.delete(id)
+    await this.db.transaction(
+      'rw',
+      [this.plan, ...this.syncStores],
+      async () => {
+        if (!(await this.plan.get(id))) return
+        await this.plan.delete(id)
+        await this.recordMeal(id)
+      },
+    )
   }
 
   clearPlan(from: string, to: string) {
     planDays(from, to)
-    return this.range(from, to).delete()
+    return this.db.transaction(
+      'rw',
+      [this.plan, ...this.syncStores],
+      async () => {
+        const range = this.range(from, to)
+        const keys = this.diaryJournal ? await range.primaryKeys() : []
+        const count = await range.delete()
+        for (const id of keys) await this.recordMeal(id)
+        return count
+      },
+    )
   }
 
   async copyPlan(from: string, to: string, length: 1 | 7) {
@@ -199,24 +313,35 @@ export class IndexedDbPlannerRepository implements PlannerRepository {
         'Choose a non-overlapping destination.',
       )
     }
-    return this.db.transaction('rw', this.plan, async () => {
-      const originals = await this.range(
-        from,
-        sourceDays.at(-1) ?? from,
-      ).toArray()
-      const current = await this.range(
-        to,
-        destinationDays.at(-1) ?? to,
-      ).toArray()
-      const occupied = new Set(current.map(({ day, slot }) => `${day}/${slot}`))
-      const copies = originals.flatMap((entry) => {
-        const day = destinationDays[sourceDays.indexOf(entry.day)]
-        if (!day || occupied.has(`${day}/${entry.slot}`)) return []
-        return [{ ...entry, day, id: crypto.randomUUID(), locked: false }]
-      })
-      await this.plan.bulkAdd(copies)
-      return { added: copies.length, skipped: originals.length - copies.length }
-    })
+    return this.db.transaction(
+      'rw',
+      [this.plan, ...this.syncStores],
+      async () => {
+        const originals = await this.range(
+          from,
+          sourceDays.at(-1) ?? from,
+        ).toArray()
+        const current = await this.range(
+          to,
+          destinationDays.at(-1) ?? to,
+        ).toArray()
+        const occupied = new Set(
+          current.map(({ day, slot }) => `${day}/${slot}`),
+        )
+        const copies = originals.flatMap((entry) => {
+          const day = destinationDays[sourceDays.indexOf(entry.day)]
+          if (!day || occupied.has(`${day}/${entry.slot}`)) return []
+          return [{ ...entry, day, id: createRecordId(), locked: false }]
+        })
+        await this.plan.bulkAdd(copies)
+        if (this.diaryJournal)
+          for (const value of copies) await this.recordMeal(value.id, value)
+        return {
+          added: copies.length,
+          skipped: originals.length - copies.length,
+        }
+      },
+    )
   }
 
   async generatePlan(
@@ -235,7 +360,13 @@ export class IndexedDbPlannerRepository implements PlannerRepository {
     }
     return this.db.transaction(
       'rw',
-      [this.plan, this.recipes, this.preferences, this.diary],
+      [
+        this.plan,
+        this.recipes,
+        this.preferences,
+        this.diary,
+        ...this.syncStores,
+      ],
       async () => {
         const [recipes, preferences, existing, recent] = await Promise.all([
           this.listRecipes(),
@@ -288,13 +419,17 @@ export class IndexedDbPlannerRepository implements PlannerRepository {
           additions.push(
             ...generated.map((entry) => ({
               ...entry,
-              id: crypto.randomUUID(),
+              id: createRecordId(),
             })),
           )
           missing += unavailable
         }
         await this.plan.bulkDelete(removals)
         await this.plan.bulkAdd(additions)
+        if (this.diaryJournal) {
+          for (const id of removals) await this.recordMeal(id)
+          for (const value of additions) await this.recordMeal(value.id, value)
+        }
         return { added: additions.length, missing }
       },
     )
@@ -308,7 +443,7 @@ export class IndexedDbPlannerRepository implements PlannerRepository {
       )
     return this.db.transaction(
       'rw',
-      [this.plan, this.diary, this.foods],
+      [this.plan, this.diary, this.foods, ...(this.diaryJournal?.stores ?? [])],
       async () => {
         const keys = [...new Set(ids)]
         const meals = await this.plan.bulkGet(keys)
@@ -338,7 +473,12 @@ export class IndexedDbPlannerRepository implements PlannerRepository {
   async logRecipe(id: string, day: string, slot: MealSlot, servings: number) {
     await this.db.transaction(
       'rw',
-      [this.recipes, this.diary, this.foods],
+      [
+        this.recipes,
+        this.diary,
+        this.foods,
+        ...(this.diaryJournal?.stores ?? []),
+      ],
       async () => {
         const recipe = await this.recipes.get(id)
         if (!recipe) throw recipeMissing()
@@ -377,26 +517,30 @@ export class IndexedDbPlannerRepository implements PlannerRepository {
       .equals(signature)
       .first()
     const food: Food = {
-      id: existing?.id ?? crypto.randomUUID(),
+      id: existing?.id ?? createRecordId(),
       name,
       localizedName: recipe.name,
       source: 'recipe',
       per100g,
     }
-    await this.foods.put({
+    const catalogEntry = {
       ...existing,
       ...food,
       signature,
       lastUsedAt: Date.now(),
-    })
-    await this.diary.add({
-      id: crypto.randomUUID(),
+    }
+    await this.foods.put(catalogEntry)
+    await this.diaryJournal?.recordFood(catalogEntry)
+    const entry = {
+      id: createRecordId(),
       day,
       slot,
       food,
       portionGrams,
       ...(planEntryId ? { planEntryId } : {}),
-    })
+    }
+    await this.diary.add(entry)
+    await this.diaryJournal?.record(entry.id, entry)
   }
 
   listShopping() {
@@ -417,25 +561,62 @@ export class IndexedDbPlannerRepository implements PlannerRepository {
         )
       }
     }
-    await this.db.transaction('rw', this.shopping, async () => {
-      const existing = await this.listShopping()
-      await this.shopping.bulkPut(
-        mergeShopping(existing, items, () => crypto.randomUUID()),
-      )
-    })
+    await this.db.transaction(
+      'rw',
+      [this.shopping, ...this.syncStores],
+      async () => {
+        const existing = await this.listShopping()
+        const changes = mergeShopping(existing, items, () => createRecordId())
+        await this.shopping.bulkPut(changes)
+        if (this.diaryJournal) {
+          const before = new Map(existing.map((item) => [item.id, item]))
+          for (const value of changes) {
+            if (!sameSyncValue(before.get(value.id), value))
+              await this.recordShopping(value.id, value)
+          }
+        }
+      },
+    )
   }
 
   async checkShopping(id: string, checked: boolean) {
-    await this.shopping.update(id, { checked })
+    await this.db.transaction(
+      'rw',
+      [this.shopping, ...this.syncStores],
+      async () => {
+        const previous = await this.shopping.get(id)
+        if (!previous || previous.checked === checked) return
+        const value = { ...previous, checked }
+        await this.shopping.put(value)
+        await this.recordShopping(id, value)
+      },
+    )
   }
 
   async removeShopping(id: string) {
-    await this.shopping.delete(id)
+    await this.db.transaction(
+      'rw',
+      [this.shopping, ...this.syncStores],
+      async () => {
+        if (!(await this.shopping.get(id))) return
+        await this.shopping.delete(id)
+        await this.recordShopping(id)
+      },
+    )
   }
 
   async clearShopping(checkedOnly: boolean) {
-    if (checkedOnly)
-      await this.shopping.filter(({ checked }) => checked).delete()
-    else await this.shopping.clear()
+    await this.db.transaction(
+      'rw',
+      [this.shopping, ...this.syncStores],
+      async () => {
+        const target = checkedOnly
+          ? this.shopping.filter(({ checked }) => checked)
+          : this.shopping.toCollection()
+        const ids = this.diaryJournal ? await target.primaryKeys() : []
+        await target.delete()
+        for (const id of ids) await this.recordShopping(id)
+      },
+    )
   }
 }

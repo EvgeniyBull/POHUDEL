@@ -4,6 +4,7 @@ import { ingredientUnits } from '../../types/planner'
 import type { IngredientUnit, LocalizedText } from '../../types/planner'
 import type { Language } from '../../types/nutrition'
 import { DomainError } from '../../utils/DomainError'
+import { reportDevelopmentError } from '../../utils/development-diagnostics'
 
 export function field(data: FormData, name: string) {
   return String(data.get(name) ?? '').trim()
@@ -35,7 +36,7 @@ export function ingredientUnit(value: string): IngredientUnit {
   return unit
 }
 
-export function usePlannerAction() {
+export function usePlannerAction(operationCode = 'planner.action') {
   const { errorText } = useLocale()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<unknown>()
@@ -53,6 +54,7 @@ export function usePlannerAction() {
       const value = await operation()
       done?.(value)
     } catch (issue) {
+      reportDevelopmentError(operationCode, issue)
       setError(issue)
     } finally {
       inFlight.current = false

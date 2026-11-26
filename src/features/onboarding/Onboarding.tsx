@@ -2,17 +2,21 @@ import { useLocale } from '../../i18n/useLocale'
 import { Link } from 'react-router'
 import { useAccount } from '../../app/account-context'
 import { useNutritionRepository } from '../../app/nutrition-context'
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 import { paths } from '../../app/routes'
 import { BrandMark } from '../../components/shared/BrandMark'
 import { PageHeader } from '../../components/shared/PageHeader'
 import { supabase } from '../../services/supabase/client'
 import { ProfileForm } from './ProfileForm'
+import { ProfileContext } from '../../app/profile-context'
+import { goalMode } from '../../services/nutrition/goal-targets'
+import { reportDevelopmentError } from '../../utils/development-diagnostics'
 
 export function Component() {
   const { t } = useLocale()
   const account = useAccount()
   const repository = useNutritionRepository()
+  const settings = useContext(ProfileContext)
   const [pending, setPending] = useState(false)
   const [failed, setFailed] = useState(false)
   return (
@@ -25,7 +29,7 @@ export function Component() {
         title={t('onboarding.title')}
         description={t('onboarding.context')}
       />
-      <ProfileForm />
+      <ProfileForm settings={settings ?? undefined} />
       <div className="form-actions">
         <button
           className="action action-secondary"
@@ -35,15 +39,29 @@ export function Component() {
             setPending(true)
             setFailed(false)
             try {
-              await repository.saveGoalSelection({ mode: 'none' })
-            } catch {
+              await repository.saveGoalSelection(
+                {
+                  mode: settings ? goalMode(settings) : 'none',
+                  custom: settings?.goals?.custom,
+                },
+                settings ?? undefined,
+              )
+            } catch (issue) {
+              reportDevelopmentError('onboarding.skip', issue, {
+                stage: 'save-local-goals',
+                session: account.kind,
+                localCommitted: false,
+                syncQueued: false,
+              })
               setFailed(true)
             } finally {
               setPending(false)
             }
           }}
         >
-          {t('targetModes.skipSetup')}
+          {t(
+            settings ? 'guestSetup.keepImportedGoals' : 'targetModes.skipSetup',
+          )}
         </button>
       </div>
       {failed && (

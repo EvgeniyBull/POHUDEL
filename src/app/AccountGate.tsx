@@ -1,16 +1,30 @@
-import { useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import { Outlet } from 'react-router'
+import { Navigate, Outlet, useMatch } from 'react-router'
 import { Skeleton } from '../components/ui/Skeleton'
 import { supabase, supabaseProject } from '../services/supabase/client'
-import { sessionOutcome } from '../services/supabase/session-policy'
+import {
+  missingSessionOutcome,
+  sessionOutcome,
+} from '../services/supabase/session-policy'
+import {
+  guestModeSelected,
+  requiresWelcome,
+  setGuestMode,
+} from '../services/supabase/account-entry'
 import {
   IndexedDbNutritionRepository,
   nutritionRepository,
 } from '../services/storage/indexeddb'
-import { AccountContext } from './account-context'
+import { AccountContext, GuestAccessContext } from './account-context'
 import type { AccountIdentity, AccountState } from './account-context'
 import { NutritionContext } from './nutrition-context'
+import { paths } from './routes'
+const DiarySyncProvider = lazy(() =>
+  import('./DiarySyncProvider').then(({ DiarySyncProvider }) => ({
+    default: DiarySyncProvider,
+  })),
+)
 
 const cacheKey =
   supabaseProject && `pohudel.verified-account:${supabaseProject}`
@@ -58,6 +72,15 @@ function rememberIdentity(identity: AccountIdentity | null) {
 }
 
 export function AccountGate() {
+  const authScreen = useMatch('/auth/*')
+  const welcome = useMatch(paths.welcome)
+  const [guestSelected, setGuestSelected] = useState(() => {
+    try {
+      return guestModeSelected(window.localStorage)
+    } catch {
+      return false
+    }
+  })
   const [account, setAccount] = useState<AccountState>(
     supabase ? { kind: 'loading' } : { kind: 'guest' },
   )
@@ -69,14 +92,30 @@ export function AccountGate() {
     let sequence = 0
     let timer: ReturnType<typeof setTimeout> | undefined
 
-    function schedule(session: Session | null) {
+    function disableGuest() {
+      setGuestSelected(false)
+      try {
+        setGuestMode(window.localStorage, false)
+      } catch {
+        /* Storage unavailable. */
+      }
+    }
+
+    function schedule(session: Session | null, error?: unknown) {
       currentSession = session
       const request = ++sequence
       clearTimeout(timer)
       if (!session) {
-        const previous = readIdentity()
-        rememberIdentity(null)
-        setAccount({ kind: previous ? 'expired' : 'guest' })
+        const next = missingSessionOutcome(
+          readIdentity(),
+          error,
+          !navigator.onLine,
+        )
+        if (next.kind === 'expired') {
+          rememberIdentity(null)
+          disableGuest()
+        }
+        setAccount(next)
         return
       }
       const sessionId = session.user.id
@@ -120,8 +159,13 @@ export function AccountGate() {
           readIdentity(),
           offline,
         )
-        if (next.kind === 'verified' && verified) rememberIdentity(verified)
-        else if (next.kind === 'expired') rememberIdentity(null)
+        if (next.kind === 'verified' && verified) {
+          rememberIdentity(verified)
+          disableGuest()
+        } else if (next.kind === 'expired') {
+          rememberIdentity(null)
+          disableGuest()
+        }
         setAccount(next)
       }, 0)
     }
@@ -131,7 +175,19 @@ export function AccountGate() {
     } = auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_OUT') {
         rememberIdentity(null)
+        disableGuest()
         schedule(null)
+        return
+      }
+      // The SDK can emit a null INITIAL_SESSION after a retryable refresh
+      // failure. Inspect getSession's error before discarding verified cache.
+      if (
+        !session &&
+        event === 'INITIAL_SESSION' &&
+        navigator.onLine &&
+        readIdentity()
+      ) {
+        timer = setTimeout(refresh, 0)
         return
       }
       schedule(session)
@@ -145,16 +201,28 @@ export function AccountGate() {
           .then(({ data, error }) => {
             if (request !== sequence) return
             if (data.session) schedule(data.session)
-            else if (!error && navigator.onLine) schedule(null)
+            else schedule(null, error)
           })
-          .catch(() => {})
+          .catch((issue: unknown) => {
+            if (request === sequence) schedule(null, issue)
+          })
       }
     }
+    let lastForeground = -Infinity
     const foreground = () => {
-      if (document.visibilityState === 'visible') refresh()
+      if (document.visibilityState !== 'visible') {
+        lastForeground = -Infinity
+        return
+      }
+      const now = Date.now()
+      if (now - lastForeground < 1000) return
+      lastForeground = now
+      refresh()
     }
     window.addEventListener('online', refresh)
     window.addEventListener('offline', refresh)
+    window.addEventListener('focus', foreground)
+    window.addEventListener('pageshow', foreground)
     document.addEventListener('visibilitychange', foreground)
     return () => {
       ++sequence
@@ -162,6 +230,8 @@ export function AccountGate() {
       subscription.unsubscribe()
       window.removeEventListener('online', refresh)
       window.removeEventListener('offline', refresh)
+      window.removeEventListener('focus', foreground)
+      window.removeEventListener('pageshow', foreground)
       document.removeEventListener('visibilitychange', foreground)
     }
   }, [])
@@ -174,11 +244,38 @@ export function AccountGate() {
         : nutritionRepository,
     [accountId],
   )
+  const journal = repository.diaryJournal
+  if (requiresWelcome(account.kind, guestSelected) && !welcome && !authScreen)
+    return <Navigate to={paths.welcome} replace />
+
+  function enterGuest() {
+    setGuestSelected(true)
+    try {
+      setGuestMode(window.localStorage, true)
+    } catch {
+      /* Storage unavailable. */
+    }
+  }
   return (
     <AccountContext.Provider value={account}>
-      <NutritionContext.Provider value={repository}>
-        <Outlet />
-      </NutritionContext.Provider>
+      <GuestAccessContext.Provider value={enterGuest}>
+        <NutritionContext.Provider value={repository}>
+          {/* Keep the auth outlet mounted while verification switches its storage scope. */}
+          {journal && !authScreen ? (
+            <Suspense fallback={<AccountLoading />}>
+              <DiarySyncProvider
+                key={accountId}
+                journal={journal}
+                verified={account.kind === 'verified'}
+              >
+                <Outlet />
+              </DiarySyncProvider>
+            </Suspense>
+          ) : (
+            <Outlet />
+          )}
+        </NutritionContext.Provider>
+      </GuestAccessContext.Provider>
     </AccountContext.Provider>
   )
 }

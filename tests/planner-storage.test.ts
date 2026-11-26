@@ -40,6 +40,70 @@ const recipeInput: RecipeInput = {
   notes: {},
 }
 
+test('guest v3 saves custom recipes and built-in planned meals without secure-context UUIDs', async (t) => {
+  const name = 'guest-planner-http-' + crypto.randomUUID()
+  const original = Object.getOwnPropertyDescriptor(crypto, 'randomUUID')
+  Object.defineProperty(crypto, 'randomUUID', {
+    configurable: true,
+    value: undefined,
+  })
+  t.after(() => {
+    Reflect.deleteProperty(crypto, 'randomUUID')
+    if (original) Object.defineProperty(crypto, 'randomUUID', original)
+  })
+  let db = new IndexedDbNutritionRepository(name)
+  const schema = new Dexie(name)
+  try {
+    assert.equal(db.diaryJournal, undefined)
+    const customId = await db.planner.saveRecipe(recipeInput)
+    const starter = (await db.planner.listRecipes()).find(
+      ({ origin }) => origin === 'starter',
+    )
+    assert.ok(starter)
+    await db.planner.savePlannedMeal({
+      day: today,
+      slot: 'lunch',
+      servings: 1,
+      recipeId: starter.id,
+    })
+    await db.planner.savePlannedMeal({
+      day: today,
+      slot: 'dinner',
+      servings: 2,
+      recipeId: customId,
+    })
+    db.close()
+    await schema.open()
+    assert.equal(schema.verno, 3)
+    assert.deepEqual(schema.tables.map(({ name }) => name).sort(), [
+      'entries',
+      'foods',
+      'mealPlan',
+      'plannerSettings',
+      'preferences',
+      'recipes',
+      'settings',
+      'shopping',
+      'weights',
+    ])
+    schema.close()
+    db = new IndexedDbNutritionRepository(name)
+    const plan = await db.planner.listPlan(today, today)
+    assert.deepEqual(
+      plan.map(({ recipe }) => recipe.id).sort(),
+      [starter.id, customId].sort(),
+    )
+    assert.deepEqual(
+      (await db.planner.listRecipes()).find(({ id }) => id === customId)
+        ?.perServing,
+      recipeInput.perServing,
+    )
+  } finally {
+    schema.close()
+    await db.deleteDatabase()
+  }
+})
+
 test('migration from version 2 retains previous diary/preferences and seeds recipes', async () => {
   const name = `planner-migrate-${crypto.randomUUID()}`
   const old = new Dexie(name)

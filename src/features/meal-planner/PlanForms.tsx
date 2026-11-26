@@ -46,7 +46,7 @@ export function PlanMealForm({
 }) {
   const { t, language, number } = useLocale()
   const { planner } = useNutritionRepository()
-  const { run, pending, message } = usePlannerAction()
+  const { run, pending, message } = usePlannerAction('planner.meal')
   const { meal, day, slot } = assignment
   const [recipeId, setRecipeId] = useState(meal?.recipe.id ?? '')
   const recipe = recipes.find(({ id }) => id === recipeId)

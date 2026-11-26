@@ -16,3 +16,9 @@ export const AccountContext = createContext<AccountState>({ kind: 'guest' })
 export function useAccount() {
   return useContext(AccountContext)
 }
+
+export const GuestAccessContext = createContext<() => void>(() => {})
+
+export function useGuestAccess() {
+  return useContext(GuestAccessContext)
+}

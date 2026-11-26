@@ -1,3 +1,4 @@
+import { Checkbox } from '../../components/ui/Checkbox'
 import { useNutritionRepository } from '../../app/nutrition-context'
 import { useState } from 'react'
 import { ShoppingBasket, Trash2 } from 'lucide-react'
@@ -91,8 +92,7 @@ export function ShoppingList({
           <div className="check-grid">
             {days.map((date) => (
               <label className="check-tile" key={date}>
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={selected.includes(date)}
                   onChange={() => toggle(date)}
                 />
@@ -105,8 +105,7 @@ export function ShoppingList({
           <div className="check-grid">
             {meals.map((entry) => (
               <label className="check-tile" key={entry.id}>
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={selected.includes(entry.id)}
                   onChange={() => toggle(entry.id)}
                 />
@@ -233,8 +232,7 @@ export function ShoppingList({
             return (
               <li key={item.id} data-checked={item.checked}>
                 <label className="shopping-check">
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={item.checked}
                     disabled={pending}
                     aria-label={t(
